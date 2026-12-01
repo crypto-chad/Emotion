@@ -36,6 +36,7 @@ public class CaptchaController {
         public HashSet<Integer> requestTokens = new HashSet<>();
 
         public void done(String token) {
+            org.telegram.emotion.EmotionLoginReport.note("reCAPTCHA result: " + (token != null && token.startsWith("RECAPTCHA_FAILED") ? token : "got a token"));
             currentRequests.remove(this.hashCode());
             int[] requestTokens = new int[this.requestTokens.size()];
             int i = 0;
@@ -50,6 +51,7 @@ public class CaptchaController {
     public static HashMap<Integer, Request> currentRequests;
 
     public static void request(int currentAccount, int requestToken, String action, String key_id) {
+        org.telegram.emotion.EmotionLoginReport.note("reCAPTCHA requested, action " + action);
         if (currentRequests == null) {
             currentRequests = new HashMap<>();
         }

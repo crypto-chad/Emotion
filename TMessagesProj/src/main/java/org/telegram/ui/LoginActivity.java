@@ -1742,6 +1742,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         if (!isRequestingFirebaseSms) {
             return;
         }
+        org.telegram.emotion.EmotionLoginReport.note("integrity check failed: " + reason + ", asking Telegram for another code type");
         needHideProgress(false);
         isRequestingFirebaseSms = false;
 
@@ -1815,6 +1816,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 needShowProgress(0);
                 isRequestingFirebaseSms = true;
                 final String phone = params.getString("phoneFormated");
+                org.telegram.emotion.EmotionLoginReport.note(r.play_integrity_nonce != null ? "Play Integrity check started" : "SafetyNet check started");
                 if (r.play_integrity_nonce != null) {
                     IntegrityManager integrityManager = IntegrityManagerFactory.create(getContext());
                     final String nonce = new String(Base64.encode(r.play_integrity_nonce, Base64.URL_SAFE));
@@ -1841,6 +1843,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                                     needHideProgress(false);
                                     isRequestingFirebaseSms = false;
                                     res.type.verifiedFirebase = true;
+                                    org.telegram.emotion.EmotionLoginReport.finish("integrity check passed");
                                     AndroidUtilities.runOnUIThread(() -> fillNextCodeParams(params, res, animate));
                                 } else {
                                     FileLog.d("{PLAYINTEGRITY_REQUESTFIREBASESMS_FALSE} Resend firebase sms because auth.requestFirebaseSms = false");
@@ -3173,8 +3176,13 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             phoneInputData.phoneNumber = "+" + codeField.getText() + " " + phoneField.getText();
             phoneInputData.country = currentCountry;
             phoneInputData.patterns = phoneFormatMap.get(codeField.getText().toString());
+            org.telegram.emotion.EmotionLoginReport.start(currentAccount);
             int reqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                 nextPressed = false;
+                org.telegram.emotion.EmotionLoginReport.note(error != null
+                        ? "sendCode error " + error.code + " " + error.text
+                        : "sendCode answer " + response.getClass().getSimpleName()
+                                + (response instanceof TLRPC.auth_SentCode && ((TLRPC.auth_SentCode) response).type != null ? ", code type " + ((TLRPC.auth_SentCode) response).type.getClass().getSimpleName() : ""));
                 if (error == null) {
                     if (response instanceof TLRPC.TL_auth_sentCodeSuccess) {
                         final TLRPC.auth_Authorization auth = ((TLRPC.TL_auth_sentCodeSuccess) response).authorization;
@@ -3236,6 +3244,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 }
                 if (!isRequestingFirebaseSms) {
                     needHideProgress(false);
+                    org.telegram.emotion.EmotionLoginReport.finish("login screen moved on");
+                } else {
+                    org.telegram.emotion.EmotionLoginReport.note("waiting on Google Play Integrity / SafetyNet check");
                 }
             }), ConnectionsManager.RequestFlagFailOnServerErrors | ConnectionsManager.RequestFlagWithoutLogin | ConnectionsManager.RequestFlagTryDifferentDc | ConnectionsManager.RequestFlagEnableUnauthorized);
             needShowProgress(reqId);
