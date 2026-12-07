@@ -37,9 +37,23 @@ public final class EmotionRefTest {
         return ApplicationLoader.applicationContext.getSharedPreferences(PREFS_NAME, 0);
     }
 
-    /** Called when Telegram confirms a sent video; records it if it is one of our stickers. */
+    /**
+     * Called when Telegram confirms a sent video, and when an outgoing sticker shows up in a chat
+     * (a sticker sent to Saved Messages is scheduled in debug builds and arrives that way).
+     * Records it if it is one of our stickers.
+     */
     public static void onVideoSent(int account, TLRPC.Document document) {
-        if (!BuildVars.DEBUG_VERSION || document == null || EmotionStickers.getHash(document) == null) {
+        if (!BuildVars.DEBUG_VERSION || document == null || document.access_hash == 0) {
+            return;
+        }
+        if (EmotionStickers.getHash(document) == null) {
+            // Lets the menu item explain why nothing was recorded.
+            prefs().edit().putLong("lastWithoutHash", System.currentTimeMillis()).apply();
+            return;
+        }
+        // The test's own sends from the other account come back here with the same document;
+        // keep the original sender's reference instead of overwriting it.
+        if (prefs().getLong("documentId", 0) == document.id) {
             return;
         }
         try {
@@ -49,6 +63,7 @@ public final class EmotionRefTest {
             data.cleanup();
             prefs().edit()
                     .putString("document", serialized)
+                    .putLong("documentId", document.id)
                     .putLong("sender", UserConfig.getInstance(account).getClientUserId())
                     .putLong("time", System.currentTimeMillis())
                     .apply();
@@ -64,7 +79,10 @@ public final class EmotionRefTest {
     public static void run(int account) {
         String serialized = prefs().getString("document", null);
         if (serialized == null) {
-            toast("No sticker recorded yet. Send a sticker from the other account first.");
+            long withoutHash = prefs().getLong("lastWithoutHash", 0);
+            toast(withoutHash != 0
+                    ? "No sticker recorded. A video was sent " + (System.currentTimeMillis() - withoutHash) / 60000 + " min ago, but it had no Emotion hash: that sticker isn't on the backend from this phone. Upload it to a pack first, then send it from the other account."
+                    : "No sticker recorded yet. Send a sticker from the other account first and wait until it appears in the chat (about 20 s in Saved Messages).");
             return;
         }
         long sender = prefs().getLong("sender", 0);

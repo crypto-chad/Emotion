@@ -181,6 +181,9 @@ public final class EmotionStickers {
             if (hash == null || message.scheduled) {
                 continue;
             }
+            if (message.isOut() && !message.isSending() && !message.isSendError()) {
+                EmotionRefTest.onVideoSent(message.currentAccount, message.getDocument());
+            }
             EmotionDebugReport.onArrival(message, hash);
             prepareInlinePreview(message);
             if (isSelfTest(message) && !message.isSending() && !message.isSendError()) {
