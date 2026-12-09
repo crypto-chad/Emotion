@@ -48,7 +48,7 @@ public class EmotionPacksApi {
     public static void listPacks(long telegramUserId, Callback<List<Pack>> callback) {
         Utilities.globalQueue.postRunnable(() -> {
             try {
-                String responseBody = send("GET", "/api/packs?telegramUserId=" + telegramUserId, null);
+                String responseBody = send("GET", "/api/packs?telegramUserId=" + telegramUserId, null, telegramUserId);
                 ListPacksResponse response = gson.fromJson(responseBody, ListPacksResponse.class);
                 List<Pack> packs = response != null && response.packs != null ? new ArrayList<>(Arrays.asList(response.packs)) : new ArrayList<>();
                 AndroidUtilities.runOnUIThread(() -> callback.onSuccess(packs));
@@ -65,7 +65,7 @@ public class EmotionPacksApi {
                 CreatePackBody body = new CreatePackBody();
                 body.telegramUserId = telegramUserId;
                 body.title = title;
-                String responseBody = send("POST", "/api/packs", gson.toJson(body));
+                String responseBody = send("POST", "/api/packs", gson.toJson(body), telegramUserId);
                 Pack pack = gson.fromJson(responseBody, Pack.class);
                 if (pack == null || pack.id == null) {
                     throw new IOException("Malformed create-pack response: " + responseBody);
@@ -78,11 +78,12 @@ public class EmotionPacksApi {
         });
     }
 
-    private static String send(String method, String path, String jsonBody) throws IOException {
+    private static String send(String method, String path, String jsonBody, long telegramUserId) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) new URL(EmotionApiConfig.BASE_URL + path).openConnection();
         connection.setRequestMethod(method);
         connection.setConnectTimeout(TIMEOUT_MS);
         connection.setReadTimeout(TIMEOUT_MS);
+        EmotionAuth.authorize(connection, telegramUserId);
         if (jsonBody != null) {
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json");

@@ -145,6 +145,7 @@ public class EmotionUploadApi {
         connection.setRequestProperty("Content-Type", "application/json");
         connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
         connection.setReadTimeout(CONNECT_TIMEOUT_MS);
+        EmotionAuth.authorize(connection, telegramUserId);
         try (OutputStream os = connection.getOutputStream()) {
             os.write(payload);
         }
