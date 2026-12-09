@@ -4514,7 +4514,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 "Reload app config",
                                 !SharedConfig.forceForumTabs ? "Force Forum Tabs" : "Do Not Force Forum Tabs",
                             "Make Memory Dump",
-                                org.telegram.emotion.EmotionRefTest.getMenuTitle()
+                                org.telegram.emotion.EmotionRefTest.getMenuTitle(),
+                                org.telegram.emotion.EmotionAuthTest.getMenuTitle()
                         };
 
                         builder.setItems(items, (dialog, which) -> {
@@ -4813,6 +4814,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 FileLog.getInstance().dumpMemory(true);
                             } else if (which == 38) {
                                 org.telegram.emotion.EmotionRefTest.run(currentAccount);
+                            } else if (which == 39) {
+                                org.telegram.emotion.EmotionAuthTest.run(currentAccount);
                             }
                         });
                         builder.setNegativeButton(getString("Cancel", R.string.Cancel), null);
