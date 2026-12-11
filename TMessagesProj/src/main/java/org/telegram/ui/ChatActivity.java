@@ -1142,6 +1142,7 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
     public final static int OPTION_SUGGESTION_EDIT_TIME = 112;
     public final static int OPTION_SUGGESTION_EDIT_MESSAGE = 113;
     public final static int OPTION_SUGGESTION_ADD_OFFER = 114;
+    public final static int OPTION_EMOTION_VIEW_PACK = 900;
 
     private final static int[] allowedNotificationsDuringChatListAnimations = new int[]{
             NotificationCenter.messagesRead,
@@ -33236,6 +33237,10 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
                 }
                 break;
             }
+            case OPTION_EMOTION_VIEW_PACK: {
+                org.telegram.emotion.EmotionPackSheet.show(this, org.telegram.emotion.EmotionStickers.getHash(selectedObject));
+                break;
+            }
             case OPTION_ADD_TO_STICKERS_OR_MASKS: {
                 StickersAlert alert = new StickersAlert(getParentActivity(), this, selectedObject.getInputStickerSet(), null, bottomOverlayChat.getVisibility() != View.VISIBLE && (currentChat == null || ChatObject.canSendStickers(currentChat)) ? chatActivityEnterView : null, themeDelegate, false);
                 alert.setCalcMandatoryInsets(isKeyboardVisible());
@@ -44389,6 +44394,12 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
                     items.add(LocaleController.getString(R.string.ViewInTopic));
                     options.add(OPTION_VIEW_IN_TOPIC);
                     icons.add(R.drawable.msg_viewintopic);
+                }
+                // A sound sticker names its file after its hash, which is enough to find its pack.
+                if (org.telegram.emotion.EmotionStickers.getHash(selectedObject) != null) {
+                    items.add("View pack");
+                    options.add(OPTION_EMOTION_VIEW_PACK);
+                    icons.add(R.drawable.msg_sticker);
                 }
                 if (type == 2) {
                     if (chatMode != MODE_SCHEDULED) {

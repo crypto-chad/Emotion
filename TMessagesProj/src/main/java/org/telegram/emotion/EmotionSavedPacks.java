@@ -1,0 +1,462 @@
+package org.telegram.emotion;
+
+import android.content.SharedPreferences;
+import android.text.TextUtils;
+
+import com.google.gson.Gson;
+
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.FileLog;
+import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.Utilities;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Other people's packs this account saved, so their stickers can be sent like the user's own.
+ *
+ * The saved list lives on emotion-backend (GET /api/me/packs) and a copy is kept per account for
+ * offline use. Each saved sticker's small backend file is kept in app storage and registered under
+ * its hash (EmotionStickers.rememberUploaded), so the sticker panel lists it like a local sticker
+ * and the send path finds this account's prepared Telegram copy (EmotionStickerRefs) by that hash.
+ * Saving prepares every sticker of the pack at once.
+ *
+ * Methods run on the UI thread unless noted.
+ */
+public final class EmotionSavedPacks {
+
+    private static final String SAVED_DIR_NAME = "emotion_saved_stickers";
+    private static final long REFRESH_INTERVAL_MS = 10 * 60 * 1000;
+
+    private static final Gson gson = new Gson();
+    private static final ExecutorService fileExecutor = Executors.newSingleThreadExecutor();
+    private static final long[] lastRefresh = new long[UserConfig.MAX_ACCOUNT_COUNT];
+    private static final ArrayList<WeakReference<Runnable>> listeners = new ArrayList<>();
+
+    public static class Sticker {
+        public String hash;
+        public Integer width;
+        public Integer height;
+        public long durationMs;
+        public Long size;
+    }
+
+    public static class Pack {
+        public String id;
+        public String title;
+        public String status;
+        public String creatorName;
+        public boolean isOwn;
+        public boolean isSaved;
+        public boolean canSave;
+        public Sticker[] stickers;
+
+        public int stickerCount() {
+            return stickers != null ? stickers.length : 0;
+        }
+
+        public long totalBytes() {
+            long total = 0;
+            if (stickers != null) {
+                for (Sticker sticker : stickers) {
+                    total += sticker.size != null ? sticker.size : 0;
+                }
+            }
+            return total;
+        }
+    }
+
+    private static class PackList {
+        Pack[] packs;
+    }
+
+    private static class StickerLookup {
+        String packId;
+    }
+
+    /** An HTTP answer other than 2xx; the status lets callers tell "not found" from a failure. */
+    public static class HttpException extends IOException {
+        public final int status;
+
+        HttpException(int status, String message) {
+            super(message);
+            this.status = status;
+        }
+    }
+
+    private EmotionSavedPacks() {
+    }
+
+    // --- Backend calls ---
+
+    /** The pack a sticker belongs to, with its stickers and whether this account saved it. */
+    public static void loadPackOfSticker(int account, String hash, EmotionPacksApi.Callback<Pack> callback) {
+        long userId = UserConfig.getInstance(account).getClientUserId();
+        run(callback, () -> {
+            StickerLookup lookup = gson.fromJson(send("GET", "/api/stickers/" + hash, userId), StickerLookup.class);
+            if (lookup == null || lookup.packId == null) {
+                throw new IOException("Malformed sticker lookup");
+            }
+            return parsePack(send("GET", "/api/packs/" + lookup.packId, userId));
+        });
+    }
+
+    /** Saves the pack on the backend, then keeps and prepares all of its stickers on this account. */
+    public static void save(int account, String packId, EmotionPacksApi.Callback<Pack> callback) {
+        long userId = UserConfig.getInstance(account).getClientUserId();
+        run(new EmotionPacksApi.Callback<Pack>() {
+            @Override
+            public void onSuccess(Pack pack) {
+                ArrayList<Pack> saved = getSaved(account);
+                removeById(saved, pack.id);
+                saved.add(0, pack);
+                store(account, saved);
+                syncFiles(account);
+                callback.onSuccess(pack);
+            }
+
+            @Override
+            public void onError(Exception error) {
+                callback.onError(error);
+            }
+        }, () -> parsePack(send("POST", "/api/packs/" + packId + "/save", userId)));
+    }
+
+    public static void unsave(int account, String packId, EmotionPacksApi.Callback<Void> callback) {
+        long userId = UserConfig.getInstance(account).getClientUserId();
+        run(new EmotionPacksApi.Callback<Void>() {
+            @Override
+            public void onSuccess(Void result) {
+                ArrayList<Pack> saved = getSaved(account);
+                removeById(saved, packId);
+                store(account, saved);
+                notifyChanged();
+                callback.onSuccess(null);
+            }
+
+            @Override
+            public void onError(Exception error) {
+                callback.onError(error);
+            }
+        }, () -> {
+            send("DELETE", "/api/packs/" + packId + "/save", userId);
+            return null;
+        });
+    }
+
+    /**
+     * Brings the local copy of the saved list up to date with the backend, at most every few
+     * minutes, and fetches stickers that aren't kept yet. Called when the sticker panel opens.
+     */
+    public static void refreshIfStale(int account) {
+        if (!UserConfig.getInstance(account).isClientActivated()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastRefresh[account] < REFRESH_INTERVAL_MS) {
+            return;
+        }
+        lastRefresh[account] = now;
+        long userId = UserConfig.getInstance(account).getClientUserId();
+        run(new EmotionPacksApi.Callback<ArrayList<Pack>>() {
+            @Override
+            public void onSuccess(ArrayList<Pack> saved) {
+                store(account, saved);
+                notifyChanged();
+                syncFiles(account);
+            }
+
+            @Override
+            public void onError(Exception error) {
+                // Keep the local list; the next panel opening after the interval tries again.
+                FileLog.e("EmotionSavedPacks: refresh failed", error);
+            }
+        }, () -> {
+            PackList list = gson.fromJson(send("GET", "/api/me/packs", userId), PackList.class);
+            ArrayList<Pack> saved = new ArrayList<>();
+            if (list != null && list.packs != null) {
+                for (Pack pack : list.packs) {
+                    if (pack != null && pack.isSaved && !pack.isOwn && pack.id != null) {
+                        saved.add(pack);
+                    }
+                }
+            }
+            return saved;
+        });
+    }
+
+    // --- Local state ---
+
+    /** The saved packs as last seen, newest first. */
+    public static ArrayList<Pack> getSaved(int account) {
+        String json = prefs(account).getString("packs", null);
+        ArrayList<Pack> result = new ArrayList<>();
+        if (json != null) {
+            try {
+                PackList list = gson.fromJson(json, PackList.class);
+                if (list != null && list.packs != null) {
+                    for (Pack pack : list.packs) {
+                        if (pack != null && pack.id != null) {
+                            result.add(pack);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                FileLog.e("EmotionSavedPacks: couldn't read the saved list", e);
+            }
+        }
+        return result;
+    }
+
+    public static boolean isSaved(int account, String packId) {
+        for (Pack pack : getSaved(account)) {
+            if (pack.id.equals(packId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Files of the saved packs' stickers that are already kept on this phone, in pack order. */
+    public static ArrayList<String> getStickerPaths(int account) {
+        ArrayList<String> paths = new ArrayList<>();
+        File dir = savedDir();
+        if (dir == null) {
+            return paths;
+        }
+        for (Pack pack : getSaved(account)) {
+            if (pack.stickers == null) {
+                continue;
+            }
+            for (Sticker sticker : pack.stickers) {
+                File file = new File(dir, sticker.hash + ".mp4");
+                if (file.length() > 0 && !paths.contains(file.getAbsolutePath())) {
+                    paths.add(file.getAbsolutePath());
+                }
+            }
+        }
+        return paths;
+    }
+
+    /** The saved pack a panel sticker file came from, or null if it's not from a saved pack. */
+    public static Pack getPackOfPath(int account, String path) {
+        String hash = EmotionStickers.getUploadedHash(path);
+        if (hash == null || path == null || !path.startsWith(savedDirPath())) {
+            return null;
+        }
+        for (Pack pack : getSaved(account)) {
+            if (pack.stickers == null) {
+                continue;
+            }
+            for (Sticker sticker : pack.stickers) {
+                if (hash.equals(sticker.hash)) {
+                    return pack;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Called with no arguments, on the UI thread, whenever the saved stickers change. Held weakly. */
+    public static void addListener(Runnable listener) {
+        listeners.add(new WeakReference<>(listener));
+    }
+
+    private static void notifyChanged() {
+        for (int i = listeners.size() - 1; i >= 0; i--) {
+            Runnable listener = listeners.get(i).get();
+            if (listener == null) {
+                listeners.remove(i);
+            } else {
+                listener.run();
+            }
+        }
+    }
+
+    private static void store(int account, ArrayList<Pack> saved) {
+        PackList list = new PackList();
+        list.packs = saved.toArray(new Pack[0]);
+        prefs(account).edit().putString("packs", gson.toJson(list)).apply();
+    }
+
+    private static void removeById(ArrayList<Pack> packs, String packId) {
+        for (int i = packs.size() - 1; i >= 0; i--) {
+            if (packs.get(i).id.equals(packId)) {
+                packs.remove(i);
+            }
+        }
+    }
+
+    private static SharedPreferences prefs(int account) {
+        return ApplicationLoader.applicationContext.getSharedPreferences("emotion_saved_packs_" + account, 0);
+    }
+
+    // --- Sticker files ---
+
+    private static File savedDir() {
+        File dir = new File(ApplicationLoader.applicationContext.getFilesDir(), SAVED_DIR_NAME);
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            return null;
+        }
+        return dir;
+    }
+
+    private static String savedDirPath() {
+        return new File(ApplicationLoader.applicationContext.getFilesDir(), SAVED_DIR_NAME).getAbsolutePath();
+    }
+
+    /**
+     * Keeps a file for every sticker of this account's saved packs and prepares this account's
+     * Telegram copy of each. Files no saved pack of any account needs any more are deleted.
+     */
+    private static void syncFiles(int account) {
+        ArrayList<String> wanted = new ArrayList<>();
+        for (Pack pack : getSaved(account)) {
+            if (pack.stickers != null) {
+                for (Sticker sticker : pack.stickers) {
+                    if (sticker.hash != null && sticker.hash.matches("[0-9a-f]{64}") && !wanted.contains(sticker.hash)) {
+                        wanted.add(sticker.hash);
+                    }
+                }
+            }
+        }
+        HashSet<String> keep = new HashSet<>();
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            if (UserConfig.getInstance(a).isClientActivated()) {
+                for (Pack pack : getSaved(a)) {
+                    if (pack.stickers != null) {
+                        for (Sticker sticker : pack.stickers) {
+                            keep.add(sticker.hash + ".mp4");
+                        }
+                    }
+                }
+            }
+        }
+        fileExecutor.execute(() -> {
+            File dir = savedDir();
+            if (dir == null) {
+                return;
+            }
+            File[] existing = dir.listFiles();
+            if (existing != null) {
+                for (File file : existing) {
+                    if (!keep.contains(file.getName())) {
+                        file.delete();
+                    }
+                }
+            }
+            boolean changed = false;
+            for (String hash : wanted) {
+                File target = new File(dir, hash + ".mp4");
+                if (target.length() == 0) {
+                    try {
+                        File source = EmotionStickers.getOrDownloadFile(hash);
+                        if (source == null) {
+                            FileLog.e("EmotionSavedPacks: " + hash + " is not on the backend");
+                            continue;
+                        }
+                        copy(source, target);
+                        changed = true;
+                    } catch (Exception e) {
+                        FileLog.e("EmotionSavedPacks: couldn't keep " + hash, e);
+                        target.delete();
+                        continue;
+                    }
+                }
+                String path = target.getAbsolutePath();
+                if (!hash.equals(EmotionStickers.getUploadedHash(path))) {
+                    EmotionStickers.rememberUploaded(path, hash);
+                }
+            }
+            boolean notify = changed;
+            AndroidUtilities.runOnUIThread(() -> {
+                EmotionStickerRefs.ensurePrepared(account, wanted);
+                if (notify) {
+                    notifyChanged();
+                }
+            });
+        });
+    }
+
+    private static void copy(File source, File target) throws IOException {
+        File temp = new File(target.getPath() + ".tmp");
+        try (InputStream in = new FileInputStream(source); OutputStream out = new FileOutputStream(temp)) {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+            }
+        }
+        if (!temp.renameTo(target)) {
+            temp.delete();
+            throw new IOException("Could not store " + target.getName());
+        }
+    }
+
+    // --- Plumbing ---
+
+    private interface Request<T> {
+        T run() throws Exception;
+    }
+
+    private static <T> void run(EmotionPacksApi.Callback<T> callback, Request<T> request) {
+        Utilities.globalQueue.postRunnable(() -> {
+            try {
+                T result = request.run();
+                AndroidUtilities.runOnUIThread(() -> callback.onSuccess(result));
+            } catch (Exception e) {
+                FileLog.e("EmotionSavedPacks: request failed", e);
+                AndroidUtilities.runOnUIThread(() -> callback.onError(e));
+            }
+        });
+    }
+
+    private static String send(String method, String path, long userId) throws IOException {
+        try {
+            return EmotionPacksApi.send(method, path, null, userId);
+        } catch (IOException e) {
+            // EmotionPacksApi reports "Request failed (<status>): <body>".
+            String message = e.getMessage();
+            if (message != null && message.startsWith("Request failed (")) {
+                int end = message.indexOf(')');
+                try {
+                    int status = Integer.parseInt(message.substring("Request failed (".length(), end));
+                    throw new HttpException(status, errorText(message.substring(Math.min(message.length(), end + 3))));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            throw e;
+        }
+    }
+
+    /** The backend's {"error": "..."} text, or the raw body. */
+    private static String errorText(String body) {
+        try {
+            com.google.gson.JsonObject object = gson.fromJson(body, com.google.gson.JsonObject.class);
+            if (object != null && object.has("error")) {
+                return object.get("error").getAsString();
+            }
+        } catch (Exception ignored) {
+        }
+        return TextUtils.isEmpty(body) ? "Request failed" : body;
+    }
+
+    private static Pack parsePack(String json) throws IOException {
+        Pack pack = gson.fromJson(json, Pack.class);
+        if (pack == null || pack.id == null) {
+            throw new IOException("Malformed pack: " + json);
+        }
+        return pack;
+    }
+}

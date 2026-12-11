@@ -78,7 +78,8 @@ public class EmotionPacksApi {
         });
     }
 
-    private static String send(String method, String path, String jsonBody, long telegramUserId) throws IOException {
+    /** Sends a signed request for this Telegram user and returns the body of a 2xx answer. Background threads only. */
+    static String send(String method, String path, String jsonBody, long telegramUserId) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) new URL(EmotionApiConfig.BASE_URL + path).openConnection();
         connection.setRequestMethod(method);
         connection.setConnectTimeout(TIMEOUT_MS);

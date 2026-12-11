@@ -313,6 +313,13 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
 
     private ArrayList<TLRPC.Document> recentGifs = new ArrayList<>();
     private ArrayList<String> localVideoStickerPaths = new ArrayList<>();
+    // Held here because EmotionSavedPacks only keeps a weak reference to it.
+    private final Runnable savedStickerPacksListener = () -> {
+        if (videoStickersGridAdapter != null) {
+            videoStickersGridAdapter.notifyDataSetChanged();
+            updateVideoStickerTabs();
+        }
+    };
     private ArrayList<TLRPC.Document> recentStickers = new ArrayList<>();
     private ArrayList<TLRPC.Document> favouriteStickers = new ArrayList<>();
     private ArrayList<TLRPC.Document> premiumStickers = new ArrayList<>();
@@ -1540,6 +1547,7 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
         searchFieldHeight = AndroidUtilities.dp(50);
         needEmojiSearch = needSearch;
         loadLocalVideoStickerPaths();
+        org.telegram.emotion.EmotionSavedPacks.addListener(savedStickerPacksListener);
 
         tabIcons = new Drawable[]{
                 Theme.createEmojiIconSelectorDrawable(context, R.drawable.smiles_tab_smiles, getThemedColor(Theme.key_chat_emojiPanelBackspace), getThemedColor(Theme.key_chat_emojiPanelIconSelected)),
@@ -6737,7 +6745,15 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
         // sent sticker a second time as a blurry Telegram copy at the bottom of the tab.
         // Stickers on the panel that aren't prepared for sending yet get prepared in the background.
         org.telegram.emotion.EmotionStickerRefs.ensurePrepared(currentAccount, org.telegram.emotion.EmotionStickers.getUploadedHashes(localVideoStickerPaths));
-        return new ArrayList<>(localVideoStickerPaths);
+        // Then the stickers of packs saved from other people, kept on the phone and sent the same way.
+        org.telegram.emotion.EmotionSavedPacks.refreshIfStale(currentAccount);
+        ArrayList<Object> items = new ArrayList<>(localVideoStickerPaths);
+        for (String path : org.telegram.emotion.EmotionSavedPacks.getStickerPaths(currentAccount)) {
+            if (!items.contains(path)) {
+                items.add(path);
+            }
+        }
+        return items;
     }
 
     private void loadLocalVideoStickerPaths() {
@@ -7574,7 +7590,26 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
                         });
                         holder.itemView.setOnLongClickListener(v -> {
                             if (!localVideoStickerPaths.contains(path)) {
-                                return false;
+                                org.telegram.emotion.EmotionSavedPacks.Pack savedPack = org.telegram.emotion.EmotionSavedPacks.getPackOfPath(currentAccount, path);
+                                if (savedPack == null) {
+                                    return false;
+                                }
+                                try {
+                                    v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                                } catch (Exception ignored) {}
+                                ItemOptions.makeOptions(EmojiView.this, resourcesProvider, v)
+                                        .add(R.drawable.msg_delete, "Remove pack \"" + savedPack.title + "\"", true, () -> org.telegram.emotion.EmotionSavedPacks.unsave(currentAccount, savedPack.id, new org.telegram.emotion.EmotionPacksApi.Callback<Void>() {
+                                            @Override
+                                            public void onSuccess(Void result) {
+                                            }
+
+                                            @Override
+                                            public void onError(Exception error) {
+                                                android.widget.Toast.makeText(getContext(), "Couldn't remove the pack: " + error.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+                                            }
+                                        }))
+                                        .show();
+                                return true;
                             }
                             try {
                                 v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
