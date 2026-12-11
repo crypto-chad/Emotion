@@ -106,6 +106,7 @@ final class EmotionDebugReport {
                 + "\nfetch: " + (fetch != null ? fetch : "not finished")
                 + "\nstate: " + (state != null ? state : "not bound");
         FileLog.d("EmotionStickers: " + text.replace('\n', ' '));
+        EmotionTestLog.result("sticker", "DONE", text);
         long selfDialogId = UserConfig.getInstance(account).getClientUserId();
         SendMessagesHelper.getInstance(account).sendMessage(SendMessagesHelper.SendMessageParams.of(text, selfDialogId, null, null, null, false, null, null, null, true, 0, null, false));
     }

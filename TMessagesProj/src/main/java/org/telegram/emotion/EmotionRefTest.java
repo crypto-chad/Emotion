@@ -80,14 +80,14 @@ public final class EmotionRefTest {
         String serialized = prefs().getString("document", null);
         if (serialized == null) {
             long withoutHash = prefs().getLong("lastWithoutHash", 0);
-            toast(withoutHash != 0
+            fail(withoutHash != 0
                     ? "No sticker recorded. A video was sent " + (System.currentTimeMillis() - withoutHash) / 60000 + " min ago, but it had no Emotion hash: that sticker isn't on the backend from this phone. Upload it to a pack first, then send it from the other account."
                     : "No sticker recorded yet. Send a sticker from the other account first and wait until it appears in the chat (about 20 s in Saved Messages).");
             return;
         }
         long sender = prefs().getLong("sender", 0);
         if (sender == UserConfig.getInstance(account).getClientUserId()) {
-            toast("The recorded sticker was sent by this account. Switch to the other account and try again.");
+            fail("The recorded sticker was sent by this account. Switch to the other account and try again.");
             return;
         }
         TLRPC.Document document;
@@ -97,7 +97,7 @@ public final class EmotionRefTest {
             data.cleanup();
         } catch (Exception e) {
             FileLog.e(e);
-            toast("Couldn't read the recorded sticker: " + e);
+            fail("Couldn't read the recorded sticker: " + e);
             return;
         }
         long ageMinutes = (System.currentTimeMillis() - prefs().getLong("time", 0)) / 60000;
@@ -112,11 +112,17 @@ public final class EmotionRefTest {
                 report.append("\n2. with empty file reference: ").append(result2);
                 String text = report.toString();
                 FileLog.d("EmotionRefTest: " + text.replace('\n', ' '));
+                EmotionTestLog.result("ref", "DONE", text);
                 toast(text);
                 long selfDialogId = UserConfig.getInstance(account).getClientUserId();
                 SendMessagesHelper.getInstance(account).sendMessage(SendMessagesHelper.SendMessageParams.of(text, selfDialogId, null, null, null, false, null, null, null, true, 0, null, false));
             });
         });
+    }
+
+    private static void fail(String text) {
+        EmotionTestLog.result("ref", "FAIL", text);
+        toast(text);
     }
 
     private static void send(int account, TLRPC.Document document, byte[] fileReference, Utilities.Callback<String> done) {

@@ -67,6 +67,16 @@
             android:enabled="false"
             android:exported="false" />
 
+        <!-- Debug only: lets adb start the Emotion tests (see EmotionTestReceiver). DUMP keeps other apps out. -->
+        <receiver
+            android:name="org.telegram.emotion.EmotionTestReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="org.telegram.emotion.TEST" />
+            </intent-filter>
+        </receiver>
+
     </application>
 
 </manifest>

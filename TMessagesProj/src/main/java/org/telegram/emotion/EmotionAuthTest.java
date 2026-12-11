@@ -109,6 +109,8 @@ public final class EmotionAuthTest {
     private static void report(int account, String result) {
         String text = "Mini App sign-in test\nthis account: " + UserConfig.getInstance(account).getClientUserId() + "\n" + result;
         FileLog.d("EmotionAuthTest: " + text.replace('\n', ' '));
+        boolean passed = result.contains("hash: present") && result.contains("signature: present");
+        EmotionTestLog.result("auth", passed ? "PASS" : "FAIL", text);
         toast(text);
         long selfDialogId = UserConfig.getInstance(account).getClientUserId();
         SendMessagesHelper.getInstance(account).sendMessage(SendMessagesHelper.SendMessageParams.of(text, selfDialogId, null, null, null, false, null, null, null, true, 0, null, false));

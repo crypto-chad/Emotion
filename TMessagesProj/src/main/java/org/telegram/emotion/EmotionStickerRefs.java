@@ -213,6 +213,7 @@ public final class EmotionStickerRefs {
         ArrayList<String> hashes = EmotionStickers.getAllUploadedHashes();
         String text = "Prepared stickers\n" + describe(account, hashes);
         ensurePrepared(account, hashes);
+        EmotionTestLog.result("prepared", "DONE", text);
         android.widget.Toast.makeText(ApplicationLoader.applicationContext, text, android.widget.Toast.LENGTH_LONG).show();
         long selfDialogId = UserConfig.getInstance(account).getClientUserId();
         org.telegram.messenger.SendMessagesHelper.getInstance(account).sendMessage(org.telegram.messenger.SendMessagesHelper.SendMessageParams.of(text, selfDialogId, null, null, null, false, null, null, null, true, 0, null, false));
