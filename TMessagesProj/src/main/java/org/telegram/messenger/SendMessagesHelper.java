@@ -6905,6 +6905,13 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             return;
         }
         newMsgObj.reqId = getConnectionsManager().sendRequest(req, (response, error) -> {
+            if (error != null && req instanceof TLRPC.TL_messages_sendMedia && ((TLRPC.TL_messages_sendMedia) req).media instanceof TLRPC.TL_inputMediaDocument
+                    && (FileRefController.isFileRefError(error.text) || "MEDIA_EMPTY".equals(error.text))) {
+                TLRPC.InputDocument sentDocument = ((TLRPC.TL_inputMediaDocument) ((TLRPC.TL_messages_sendMedia) req).media).id;
+                if (sentDocument != null) {
+                    org.telegram.emotion.EmotionStickerRefs.onDocumentRefused(currentAccount, sentDocument.id, error.text);
+                }
+            }
             if (error != null && (req instanceof TLRPC.TL_messages_sendMedia || req instanceof TLRPC.TL_messages_editMessage) && FileRefController.isFileRefError(error.text)) {
                 if (FileRefController.isFileRefErrorCover(error.text)) {
                     if (removeCoverFromRequest(req)) {
@@ -10269,7 +10276,16 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 }
                 TLRPC.TL_document document = null;
                 String parentObject = null;
-                if (!isEncrypted && ttl == 0 && (videoEditedInfo == null || videoEditedInfo.filterState == null && videoEditedInfo.paintPath == null && videoEditedInfo.mediaEntities == null && videoEditedInfo.cropState == null)) {
+                // This account's own Telegram copy, uploaded in the background beforehand, so
+                // the sticker goes out at once with nothing to upload.
+                if (emotionStickerHash != null && ttl == 0) {
+                    TLRPC.Document prepared = org.telegram.emotion.EmotionStickerRefs.get(accountInstance.getCurrentAccount(), emotionStickerHash);
+                    if (prepared instanceof TLRPC.TL_document) {
+                        document = (TLRPC.TL_document) prepared;
+                        ensureMediaThumbExists(accountInstance, isEncrypted, document, videoPath, null, startTime);
+                    }
+                }
+                if (document == null && !isEncrypted && ttl == 0 && (videoEditedInfo == null || videoEditedInfo.filterState == null && videoEditedInfo.paintPath == null && videoEditedInfo.mediaEntities == null && videoEditedInfo.cropState == null)) {
                     Object[] sentData = accountInstance.getMessagesStorage().getSentFile(originalPath, !isEncrypted ? MessagesStorage.SENT_FILE_TYPE_VIDEO : MessagesStorage.SENT_FILE_TYPE_VIDEO_ENCRYPTED);
                     if (sentData != null && sentData[0] instanceof TLRPC.TL_document) {
                         document = (TLRPC.TL_document) sentData[0];

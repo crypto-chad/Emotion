@@ -51,7 +51,7 @@ public final class EmotionAuth {
         }
     }
 
-    private static int accountFor(long telegramUserId) {
+    static int accountFor(long telegramUserId) {
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
             if (UserConfig.getInstance(a).isClientActivated() && UserConfig.getInstance(a).getClientUserId() == telegramUserId) {
                 return a;

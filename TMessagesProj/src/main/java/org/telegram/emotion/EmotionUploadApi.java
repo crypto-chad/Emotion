@@ -44,7 +44,7 @@ public class EmotionUploadApi {
         Integer height;
     }
 
-    private static class VideoMetadata {
+    static class VideoMetadata {
         long durationMs;
         int width;
         int height;
@@ -83,7 +83,14 @@ public class EmotionUploadApi {
                 UploadRequestResponse response = requestUploadUrl(telegramUserId, contentType, file.length(), packId, metadata);
                 putFile(response.uploadUrl, file, contentType);
                 EmotionStickers.rememberUploaded(file.getPath(), hash);
-                AndroidUtilities.runOnUIThread(() -> callback.onSuccess(response.objectKey));
+                AndroidUtilities.runOnUIThread(() -> {
+                    // Upload this account's Telegram copy now, so even the first send is instant.
+                    int account = EmotionAuth.accountFor(telegramUserId);
+                    if (account >= 0) {
+                        EmotionStickerRefs.ensurePrepared(account, hash);
+                    }
+                    callback.onSuccess(response.objectKey);
+                });
             } catch (Exception e) {
                 FileLog.e("EmotionUploadApi: upload failed", e);
                 AndroidUtilities.runOnUIThread(() -> callback.onError(e));
@@ -92,7 +99,7 @@ public class EmotionUploadApi {
     }
 
     /** Reads exact duration and (rotation-corrected) dimensions; the gallery's own values are truncated to whole seconds. */
-    private static VideoMetadata readVideoMetadata(File file) throws IOException {
+    static VideoMetadata readVideoMetadata(File file) throws IOException {
         MediaMetadataRetriever retriever = new MediaMetadataRetriever();
         try {
             retriever.setDataSource(file.getAbsolutePath());

@@ -127,6 +127,29 @@ public final class EmotionStickers {
         return TextUtils.isEmpty(path) ? null : prefs().getString(path, null);
     }
 
+    /** Every sticker this device uploaded, once each. */
+    static ArrayList<String> getAllUploadedHashes() {
+        ArrayList<String> hashes = new ArrayList<>();
+        for (Object value : prefs().getAll().values()) {
+            if (value instanceof String && !hashes.contains(value)) {
+                hashes.add((String) value);
+            }
+        }
+        return hashes;
+    }
+
+    /** The hashes of those of these local files that are on the backend. */
+    public static ArrayList<String> getUploadedHashes(java.util.List<String> paths) {
+        ArrayList<String> hashes = new ArrayList<>();
+        for (int i = 0; i < paths.size(); i++) {
+            String hash = getUploadedHash(paths.get(i));
+            if (hash != null) {
+                hashes.add(hash);
+            }
+        }
+        return hashes;
+    }
+
     /**
      * Called when the user taps a sticker to send it. Asks the backend for the file, so the
      * Cloudflare location near the sender copies it from the bucket now; recipients are often
@@ -566,6 +589,38 @@ public final class EmotionStickers {
         }
         timing.bodyMs = System.currentTimeMillis() - bodyStart;
         timing.bytes = total;
+    }
+
+    /**
+     * The backend's copy of this sticker on disk, downloaded into the playback cache if it isn't
+     * there yet. Returns null if the backend doesn't have it (yet: it's compressed a few seconds
+     * after an upload). Background threads only.
+     */
+    static File getOrDownloadFile(String hash) throws IOException {
+        File target = getCacheFile(hash);
+        if (target == null) {
+            throw new IOException("No cache directory");
+        }
+        if (target.length() > 0) {
+            return target;
+        }
+        // Its own name, so a playback fetch of the same sticker can't write over it meanwhile.
+        File download = new File(target.getPath() + ".prepare");
+        Timing timing = new Timing();
+        fetchToFile(hash, download, timing);
+        if (timing.bytes == 0) {
+            return null;
+        }
+        if (target.length() > 0) {
+            download.delete();
+            return target;
+        }
+        if (!download.renameTo(target)) {
+            download.delete();
+            throw new IOException("Could not store sticker file");
+        }
+        trimCache(target);
+        return target;
     }
 
     private static File getCacheFile(String hash) {

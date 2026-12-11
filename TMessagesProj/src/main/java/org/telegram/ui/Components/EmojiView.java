@@ -6735,6 +6735,8 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
     private ArrayList<Object> getVideoStickerItems() {
         // Only the user's own stickers. Recent-GIF videos used to be listed too, which showed every
         // sent sticker a second time as a blurry Telegram copy at the bottom of the tab.
+        // Stickers on the panel that aren't prepared for sending yet get prepared in the background.
+        org.telegram.emotion.EmotionStickerRefs.ensurePrepared(currentAccount, org.telegram.emotion.EmotionStickers.getUploadedHashes(localVideoStickerPaths));
         return new ArrayList<>(localVideoStickerPaths);
     }
 
