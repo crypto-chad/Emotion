@@ -135,7 +135,12 @@ android {
         }
         afat {
             ndk {
-                abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
+                // CI test builds pass -PONLY_ABI=arm64-v8a: one CPU type links and packages ~4x less.
+                if (project.hasProperty('ONLY_ABI')) {
+                    abiFilters project.property('ONLY_ABI')
+                } else {
+                    abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
+                }
             }
             sourceSets.debug {
                 manifest.srcFile '../TMessagesProj/config/debug/AndroidManifest_SDK23.xml'

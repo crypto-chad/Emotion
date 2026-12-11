@@ -61,7 +61,8 @@ jobs:
           CCACHE_COMPILERCHECK: string:ndk-21.4.7075529
           CCACHE_NOHASHDIR: 'true'
           CCACHE_SLOPPINESS: time_macros
-        run: ./gradlew :TMessagesProj_App:assembleAfatDebug -PAPP_VERSION_CODE=${{ github.run_number }} --no-daemon --stacktrace --build-cache
+        # Only the phone's CPU type (64-bit ARM): native linking and packaging run once, not 4 times.
+        run: ./gradlew :TMessagesProj_App:assembleAfatDebug -PAPP_VERSION_CODE=${{ github.run_number }} -PONLY_ABI=arm64-v8a --no-daemon --stacktrace --build-cache
 
       - name: Locate APK
         id: apk
