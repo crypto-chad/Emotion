@@ -1,0 +1,37 @@
+# Emotion (Telegram Android fork with sound stickers)
+
+Our code lives in `TMessagesProj/src/main/java/org/telegram/emotion/`, plus small hooks in Telegram's own classes. The backend is the separate repo `crypto-chad/emotion-backend`.
+
+## Building
+
+- Don't run a full local build: the laptop is old and has ~8 GB free. For a quick check that Java compiles:
+  `./gradlew.cmd :TMessagesProj_App:compileAfatDebugJavaWithJavac -q`
+- Every push to `master` builds a debug APK in GitHub Actions (`.github/workflows/build-debug-apk.yml`, ~4 min) and publishes it as release `build-<run number>`. Obtainium on the user's phone picks it up. The installed versionCode is `run number * 10 + 9`.
+- Other branches aren't built automatically: `gh workflow run build-debug-apk.yml --ref <branch>`. That release becomes "latest" too, so the phone's Obtainium will offer it.
+
+## Testing on the phone (do this yourself, don't ask the user to test)
+
+The user's phone (Android 16, arm64) is paired with this laptop for wireless adb. After pushing a change:
+
+    powershell -ExecutionPolicy Bypass -File Tools/phone_test.ps1
+
+It waits for the CI build of HEAD, installs it over Wi-Fi, opens the app, runs the tests and prints one line per result:
+`EMOTION_TEST test=<name> status=<START|PASS|FAIL|DONE> | <details>`. Options: `-Tests auth,prepared,ref:3`, `-SkipInstall`, `-Commit <sha>`, `-Device <ip:port>`.
+
+Tests (debug builds only, started by `EmotionTestReceiver`):
+- `accounts`: which account slots are logged in (`test:N` runs a test on slot N; default is the selected account)
+- `auth`: gets signed Mini App data from Telegram, the way the app signs in to the backend
+- `prepared`: which uploaded stickers have a Telegram copy prepared on this account
+- `ref`: sends the last sticker another account recorded, using that account's file reference
+- Each received sticker also logs a `test=sticker` line: when it was shown, and from backend or Telegram.
+
+The tests also post their report to the account's Saved Messages. To check a new feature, add a test there: log the result with `EmotionTestLog.result(...)` and add a case to `EmotionTestReceiver`.
+
+Other things you can do over adb: `adb logcat -d -b crash` for crashes, `adb exec-out screencap -p > file.png` for a screenshot (redirect in Bash, not PowerShell). adb is `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`.
+
+When the script can't do it alone:
+- Exit 2, phone not reachable: the phone's port changes after a reboot or Wi-Fi change. Ask the user for "IP address & Port" from Settings > Developer options > Wireless debugging, then pass `-Device`. The script remembers it.
+- Exit 4, install failed with VERIFICATION_FAILURE: the phone is probably locked. Ask the user to unlock it.
+- Only one phone: other sessions may install their own build over yours. Check `APP: versionCode` in the output before trusting a result.
+
+Privacy: the phone is the user's real Telegram account. Screenshots show private chats: don't commit, publish or keep them; delete them when done. Don't send anything to chats other than Saved Messages.
