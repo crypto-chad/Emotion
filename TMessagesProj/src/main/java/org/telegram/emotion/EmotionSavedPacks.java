@@ -122,7 +122,7 @@ public final class EmotionSavedPacks {
                 removeById(saved, pack.id);
                 saved.add(0, pack);
                 store(account, saved);
-                syncFiles(account);
+                syncFiles(account, null);
                 callback.onSuccess(pack);
             }
 
@@ -168,19 +168,30 @@ public final class EmotionSavedPacks {
             return;
         }
         lastRefresh[account] = now;
+        refresh(account, null);
+    }
+
+    /**
+     * Fetches the saved list now. {@code done} (may be null) gets null once the files are synced,
+     * or the error if the list couldn't be fetched, in which case the local list is kept.
+     */
+    public static void refresh(int account, Utilities.Callback<Exception> done) {
         long userId = UserConfig.getInstance(account).getClientUserId();
         run(new EmotionPacksApi.Callback<ArrayList<Pack>>() {
             @Override
             public void onSuccess(ArrayList<Pack> saved) {
                 store(account, saved);
                 notifyChanged();
-                syncFiles(account);
+                syncFiles(account, done == null ? null : () -> done.run(null));
             }
 
             @Override
             public void onError(Exception error) {
                 // Keep the local list; the next panel opening after the interval tries again.
                 FileLog.e("EmotionSavedPacks: refresh failed", error);
+                if (done != null) {
+                    done.run(error);
+                }
             }
         }, () -> {
             PackList list = gson.fromJson(send("GET", "/api/me/packs", userId), PackList.class);
@@ -228,25 +239,39 @@ public final class EmotionSavedPacks {
         return false;
     }
 
-    /** Files of the saved packs' stickers that are already kept on this phone, in pack order. */
-    public static ArrayList<String> getStickerPaths(int account) {
-        ArrayList<String> paths = new ArrayList<>();
+    /** A saved pack and the files of its stickers already kept on this phone, in pack order. */
+    public static class PackPaths {
+        public final Pack pack;
+        public final ArrayList<String> paths = new ArrayList<>();
+
+        PackPaths(Pack pack) {
+            this.pack = pack;
+        }
+    }
+
+    /** The saved packs, newest first, each with its kept sticker files. Packs with none kept yet are left out. */
+    public static ArrayList<PackPaths> getPackPaths(int account) {
+        ArrayList<PackPaths> result = new ArrayList<>();
         File dir = savedDir();
         if (dir == null) {
-            return paths;
+            return result;
         }
         for (Pack pack : getSaved(account)) {
             if (pack.stickers == null) {
                 continue;
             }
+            PackPaths entry = new PackPaths(pack);
             for (Sticker sticker : pack.stickers) {
                 File file = new File(dir, sticker.hash + ".mp4");
-                if (file.length() > 0 && !paths.contains(file.getAbsolutePath())) {
-                    paths.add(file.getAbsolutePath());
+                if (file.length() > 0 && !entry.paths.contains(file.getAbsolutePath())) {
+                    entry.paths.add(file.getAbsolutePath());
                 }
             }
+            if (!entry.paths.isEmpty()) {
+                result.add(entry);
+            }
         }
-        return paths;
+        return result;
     }
 
     /** The saved pack a panel sticker file came from, or null if it's not from a saved pack. */
@@ -320,7 +345,7 @@ public final class EmotionSavedPacks {
      * Keeps a file for every sticker of this account's saved packs and prepares this account's
      * Telegram copy of each. Files no saved pack of any account needs any more are deleted.
      */
-    private static void syncFiles(int account) {
+    private static void syncFiles(int account, Runnable done) {
         ArrayList<String> wanted = new ArrayList<>();
         for (Pack pack : getSaved(account)) {
             if (pack.stickers != null) {
@@ -385,8 +410,62 @@ public final class EmotionSavedPacks {
                 if (notify) {
                     notifyChanged();
                 }
+                if (done != null) {
+                    done.run();
+                }
             });
         });
+    }
+
+    /**
+     * Debug test "savedpacks": fetches the saved list now, then reports each saved pack with how
+     * many of its stickers are kept on the phone and prepared on this account. Preparing runs in
+     * the background, so the report is repeated until everything is prepared or time runs out.
+     */
+    public static void runDebugTest(int account) {
+        refresh(account, error -> {
+            if (error != null) {
+                EmotionTestLog.result("savedpacks", "FAIL", "couldn't fetch the saved list: " + error.getMessage());
+                return;
+            }
+            reportWhenPrepared(account, 0);
+        });
+    }
+
+    private static void reportWhenPrepared(int account, int attempt) {
+        ArrayList<Pack> saved = getSaved(account);
+        File dir = savedDir();
+        int total = 0;
+        int kept = 0;
+        int prepared = 0;
+        StringBuilder details = new StringBuilder();
+        for (Pack pack : saved) {
+            int packKept = 0;
+            int packPrepared = 0;
+            int count = pack.stickerCount();
+            for (int i = 0; i < count; i++) {
+                String hash = pack.stickers[i].hash;
+                if (dir != null && new File(dir, hash + ".mp4").length() > 0) {
+                    packKept++;
+                }
+                if (EmotionStickerRefs.get(account, hash) != null) {
+                    packPrepared++;
+                }
+            }
+            total += count;
+            kept += packKept;
+            prepared += packPrepared;
+            details.append('\n').append(pack.title).append(" (").append(pack.status).append("): ")
+                    .append(count).append(" stickers, ").append(packKept).append(" kept, ").append(packPrepared).append(" prepared");
+        }
+        boolean complete = kept == total && prepared == total;
+        if (!complete && attempt < 5) {
+            AndroidUtilities.runOnUIThread(() -> reportWhenPrepared(account, attempt + 1), 4000);
+            return;
+        }
+        String text = saved.size() + " saved packs, " + total + " stickers, " + kept + " kept, " + prepared + " prepared"
+                + ", panel shows " + getPackPaths(account).size() + " pack tabs" + details;
+        EmotionTestLog.result("savedpacks", complete ? "PASS" : "FAIL", text);
     }
 
     private static void copy(File source, File target) throws IOException {

@@ -5,7 +5,7 @@ Our code lives in `TMessagesProj/src/main/java/org/telegram/emotion/`, plus smal
 ## Building
 
 - Don't run a full local build: the laptop is old and has ~8 GB free. For a quick check that Java compiles:
-  `./gradlew.cmd :TMessagesProj_App:compileAfatDebugJavaWithJavac -q`
+  `./gradlew :TMessagesProj_App:compileAfatDebugJavaWithJavac -q` from Git Bash (the Bash tool). Not `gradlew.cmd`: it calls `bash`, which on this laptop is WSL, and fails.
 - Every push to `master` builds a debug APK in GitHub Actions (`.github/workflows/build-debug-apk.yml`, ~4 min) and publishes it as release `build-<run number>`. Obtainium on the user's phone picks it up. The installed versionCode is `run number * 10 + 9`.
 - Other branches aren't built automatically: `gh workflow run build-debug-apk.yml --ref <branch>`. That release becomes "latest" too, so the phone's Obtainium will offer it.
 
@@ -23,6 +23,7 @@ Tests (debug builds only, started by `EmotionTestReceiver`):
 - `auth`: gets signed Mini App data from Telegram, the way the app signs in to the backend
 - `prepared`: which uploaded stickers have a Telegram copy prepared on this account
 - `ref`: sends the last sticker another account recorded, using that account's file reference
+- `savedpacks`: fetches the account's saved packs from the backend, then reports per pack how many stickers are kept on the phone and prepared (PASS once all are)
 - Each received sticker also logs a `test=sticker` line: when it was shown, and from backend or Telegram.
 
 The tests also post their report to the account's Saved Messages. To check a new feature, add a test there: log the result with `EmotionTestLog.result(...)` and add a case to `EmotionTestReceiver`.

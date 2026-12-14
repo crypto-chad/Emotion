@@ -320,6 +320,10 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
             updateVideoStickerTabs();
         }
     };
+    private ArrayList<org.telegram.emotion.EmotionSavedPacks.PackPaths> videoSavedPacks = new ArrayList<>();
+    private int videoSavedPacksTabStart = -2;
+    private final HashMap<String, android.graphics.Bitmap> savedPackCovers = new HashMap<>();
+    private final java.util.HashSet<String> savedPackCoversLoading = new java.util.HashSet<>();
     private ArrayList<TLRPC.Document> recentStickers = new ArrayList<>();
     private ArrayList<TLRPC.Document> favouriteStickers = new ArrayList<>();
     private ArrayList<TLRPC.Document> premiumStickers = new ArrayList<>();
@@ -2833,6 +2837,17 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
                     videoStickersSearchField.categoriesListView.selectCategory(null);
                 }
 
+                int savedPackIndex = page - videoSavedPacksTabStart;
+                if (videoSavedPacksTabStart >= 0 && savedPackIndex >= 0 && savedPackIndex < videoSavedPacks.size()) {
+                    int position = videoStickersGridAdapter.getPositionForPack(savedPackKey(videoSavedPacks.get(savedPackIndex).pack.id));
+                    if (position >= 0) {
+                        videoStickersGridView.stopScroll();
+                        scrollVideoStickersToPosition(position, 0);
+                        resetTabsY(Type.VIDEO_STICKERS);
+                        videoStickersTab.onPageScrolled(page, videoRecentTabNum > 0 ? videoRecentTabNum : videoStickersTabOffset);
+                    }
+                    return;
+                }
                 if (page == videoRecentTabNum) {
                     videoStickersGridView.stopScroll();
                     scrollVideoStickersToPosition(videoStickersGridAdapter.getPositionForPack("recent"), 0);
@@ -6144,6 +6159,16 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
             stickerTabView.textView.setText(LocaleController.getString(R.string.RecentStickers));
             stickerTabView.setContentDescription(LocaleController.getString(R.string.RecentStickers));
         }
+        videoSavedPacks = getSavedVideoStickerPacks();
+        videoSavedPacksTabStart = videoStickersTabOffset;
+        for (int i = 0; i < videoSavedPacks.size(); i++) {
+            org.telegram.emotion.EmotionSavedPacks.PackPaths savedPack = videoSavedPacks.get(i);
+            // Keyed by pack, so a tab keeps its view (and cover) when packs are added or removed.
+            StickerTabView packTab = videoStickersTab.addStickerIconTab(1_000_000 + (savedPack.pack.id.hashCode() & 0x7ffff), null);
+            packTab.iconView.setImageDrawable(getSavedPackTabIcon(savedPack));
+            packTab.textView.setText(savedPack.pack.title);
+            packTab.setContentDescription(savedPack.pack.title);
+        }
         videoStickersTab.commitUpdate();
         videoStickersTab.updateTabStyles();
         if (lastPosition != 0) {
@@ -6745,15 +6770,61 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
         // sent sticker a second time as a blurry Telegram copy at the bottom of the tab.
         // Stickers on the panel that aren't prepared for sending yet get prepared in the background.
         org.telegram.emotion.EmotionStickerRefs.ensurePrepared(currentAccount, org.telegram.emotion.EmotionStickers.getUploadedHashes(localVideoStickerPaths));
-        // Then the stickers of packs saved from other people, kept on the phone and sent the same way.
+        return new ArrayList<>(localVideoStickerPaths);
+    }
+
+    /** Section and tab key of a saved pack in the video sticker panel. */
+    private static String savedPackKey(String packId) {
+        return "emotion:" + packId;
+    }
+
+    /**
+     * Packs saved from other people, each shown as its own section and tab after the user's own
+     * stickers. Their stickers are kept on the phone and sent the same way as the user's own.
+     */
+    private ArrayList<org.telegram.emotion.EmotionSavedPacks.PackPaths> getSavedVideoStickerPacks() {
         org.telegram.emotion.EmotionSavedPacks.refreshIfStale(currentAccount);
-        ArrayList<Object> items = new ArrayList<>(localVideoStickerPaths);
-        for (String path : org.telegram.emotion.EmotionSavedPacks.getStickerPaths(currentAccount)) {
-            if (!items.contains(path)) {
-                items.add(path);
-            }
+        return org.telegram.emotion.EmotionSavedPacks.getPackPaths(currentAccount);
+    }
+
+    /** A pack's tab icon: the first frame of its first sticker, read once off the UI thread. */
+    private Drawable getSavedPackTabIcon(org.telegram.emotion.EmotionSavedPacks.PackPaths pack) {
+        android.graphics.Bitmap cover = savedPackCovers.get(pack.pack.id);
+        if (cover != null) {
+            return new android.graphics.drawable.BitmapDrawable(getResources(), cover);
         }
-        return items;
+        if (savedPackCoversLoading.add(pack.pack.id)) {
+            String packId = pack.pack.id;
+            String path = pack.paths.get(0);
+            Utilities.globalQueue.postRunnable(() -> {
+                android.graphics.Bitmap frame = null;
+                android.media.MediaMetadataRetriever retriever = new android.media.MediaMetadataRetriever();
+                try {
+                    retriever.setDataSource(path);
+                    android.graphics.Bitmap full = retriever.getFrameAtTime(0);
+                    if (full != null) {
+                        int side = AndroidUtilities.dp(30);
+                        float scale = side / (float) Math.max(full.getWidth(), full.getHeight());
+                        frame = android.graphics.Bitmap.createScaledBitmap(full, Math.max(1, Math.round(full.getWidth() * scale)), Math.max(1, Math.round(full.getHeight() * scale)), true);
+                    }
+                } catch (Exception e) {
+                    FileLog.e(e);
+                } finally {
+                    try {
+                        retriever.release();
+                    } catch (Exception ignore) {
+                    }
+                }
+                android.graphics.Bitmap result = frame;
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (result != null) {
+                        savedPackCovers.put(packId, result);
+                        updateVideoStickerTabs();
+                    }
+                });
+            });
+        }
+        return stickerIcons[0];
     }
 
     private void loadLocalVideoStickerPaths() {
@@ -7334,6 +7405,14 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
                 return stickerSets.size() - 1 + tabOff;
             }
             Object pack = rowStartPack.get(row);
+            if (videoStickerAdapter && pack instanceof String && ((String) pack).startsWith("emotion:")) {
+                for (int i = 0; i < videoSavedPacks.size(); i++) {
+                    if (pack.equals(savedPackKey(videoSavedPacks.get(i).pack.id))) {
+                        return videoSavedPacksTabStart + i;
+                    }
+                }
+                return recN >= 0 ? recN : tabOff;
+            }
             if (pack instanceof String) {
                 if ("premium".equals(pack)) {
                     return premN;
@@ -7562,6 +7641,11 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
                             cell.setText(LocaleController.getString(R.string.FavoriteStickers), 0);
                         } else if (object == premiumStickers) {
                             cell.setText(LocaleController.getString(R.string.PremiumStickers), 0);
+                        } else if (object instanceof org.telegram.emotion.EmotionSavedPacks.PackPaths) {
+                            cell.setText(((org.telegram.emotion.EmotionSavedPacks.PackPaths) object).pack.title, 0);
+                        } else if (videoStickerAdapter) {
+                            // The user's own stickers; named only when saved packs follow, as before otherwise.
+                            cell.setText(videoSavedPacks.isEmpty() ? "" : "My stickers", 0);
                         }
                     }
                     break;
@@ -7666,6 +7750,27 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
                     }
                     for (int b = 0; b < count + 1; b++) {
                         rowStartPack.put(startRow + b, "recent");
+                    }
+                    totalItems += count * stickersPerRow + 1;
+                }
+                videoSavedPacks = getSavedVideoStickerPacks();
+                for (int p = 0; p < videoSavedPacks.size(); p++) {
+                    org.telegram.emotion.EmotionSavedPacks.PackPaths savedPack = videoSavedPacks.get(p);
+                    String key = savedPackKey(savedPack.pack.id);
+                    // Rows are numbered 0, 1, 2... across sections, so the next free row is the count so far.
+                    int startRow = rowStartPack.size();
+                    packStartPosition.put(key, totalItems);
+                    cache.put(totalItems, savedPack);
+                    positionToRow.put(totalItems, startRow);
+                    int count = (int) Math.ceil(savedPack.paths.size() / (float) stickersPerRow);
+                    for (int b = 0; b < savedPack.paths.size(); b++) {
+                        int num = 1 + b + totalItems;
+                        cache.put(num, savedPack.paths.get(b));
+                        cacheParents.put(num, key);
+                        positionToRow.put(num, startRow + 1 + b / stickersPerRow);
+                    }
+                    for (int b = 0; b < count + 1; b++) {
+                        rowStartPack.put(startRow + b, key);
                     }
                     totalItems += count * stickersPerRow + 1;
                 }
