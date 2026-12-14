@@ -34,4 +34,6 @@ When the script can't do it alone:
 - Exit 4, install failed with VERIFICATION_FAILURE: the phone is probably locked. Ask the user to unlock it.
 - Only one phone: other sessions may install their own build over yours. Check `APP: versionCode` in the output before trusting a result.
 
+Don't use `adb shell monkey` (to launch the app or otherwise): it turns on the user's auto-rotate. Launch with `am start`, as the script does. Don't change the phone's settings.
+
 Privacy: the phone is the user's real Telegram account. Screenshots show private chats: don't commit, publish or keep them; delete them when done. Don't send anything to chats other than Saved Messages.

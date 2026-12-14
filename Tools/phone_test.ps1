@@ -113,7 +113,9 @@ if (-not $SkipInstall) {
 Write-Output "APP: versionCode $(Get-InstalledVersionCode)"
 & $adb -s $Device logcat -c
 & $adb -s $Device shell input keyevent KEYCODE_WAKEUP | Out-Null
-& $adb -s $Device shell monkey -p $pkg -c android.intent.category.LAUNCHER 1 2>&1 | Out-Null
+# Not `monkey`: it can inject a screen rotation, which turns the user's auto-rotate on.
+$launcher = (& $adb -s $Device shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $pkg | Select-Object -Last 1).Trim()
+& $adb -s $Device shell am start -n $launcher 2>&1 | Out-Null
 Start-Sleep -Seconds $WaitSeconds
 $failed = $false
 foreach ($t in $Tests) {
