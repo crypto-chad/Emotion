@@ -5,10 +5,12 @@ See CLAUDE.md ("Testing on the phone") for when and how to use it.
   powershell -ExecutionPolicy Bypass -File Tools/phone_test.ps1                       # build of HEAD, run accounts+auth+prepared
   powershell -ExecutionPolicy Bypass -File Tools/phone_test.ps1 -Tests auth,ref
   powershell -ExecutionPolicy Bypass -File Tools/phone_test.ps1 -SkipInstall          # test what's installed now
-  powershell -ExecutionPolicy Bypass -File Tools/phone_test.ps1 -Device 192.168.0.114:39105   # new address from the user
+  powershell -ExecutionPolicy Bypass -File Tools/phone_test.ps1 -Device 192.168.0.114:39105   # only if discovery fails
 
-Exit codes: 0 tests ran (read the EMOTION_TEST lines), 2 phone not reachable (ask the user for the
-"IP address & Port" on the phone's Wireless debugging screen), 3 no CI build for the commit,
+The phone is found on the Wi-Fi by itself (adb mDNS discovery, needs platform-tools 31+).
+
+Exit codes: 0 tests ran (read the EMOTION_TEST lines), 2 phone not found (Wireless debugging off or
+phone on another Wi-Fi: ask the user), 3 no CI build for the commit,
 4 install failed, 5 a test reported FAIL or gave no result in -TestTimeout seconds (TIMEOUT).
 #>
 param(
@@ -30,15 +32,26 @@ if (-not (Test-Path $gh)) { $gh = 'gh' }
 $deviceFile = Join-Path $env:LOCALAPPDATA 'emotion-phone-device.txt'
 
 # --- connect ---------------------------------------------------------------
-if (-not $Device -and (Test-Path $deviceFile)) { $Device = (Get-Content $deviceFile -TotalCount 1).Trim() }
-if (-not $Device) { Write-Output 'PHONE: no address known. Ask the user for "IP address & Port" from Wireless debugging and pass -Device.'; exit 2 }
-$state = (& $adb -s $Device get-state 2>$null)
-if ($state -ne 'device') {
-    & $adb connect $Device | Out-Null
-    $state = (& $adb -s $Device get-state 2>$null)
+function Test-Device([string]$d) {
+    if (-not $d) { return $false }
+    if ((& $adb -s $d get-state 2>$null) -eq 'device') { return $true }
+    & $adb connect $d 2>$null | Out-Null
+    return ((& $adb -s $d get-state 2>$null) -eq 'device')
 }
-if ($state -ne 'device') {
-    Write-Output "PHONE: can't reach $Device. Its port changes after a reboot or Wi-Fi change. Ask the user for the new ""IP address & Port"" from Wireless debugging and pass -Device."
+
+& $adb start-server 2>$null | Out-Null
+$candidates = @()
+if ($Device) { $candidates += $Device }
+# The paired phone announces its current address on the Wi-Fi (mDNS), even after its port changed.
+for ($i = 0; $i -lt 5 -and -not $Device; $i++) {
+    $found = & $adb mdns services 2>$null | Select-String '_adb-tls-connect\._tcp\s+(\S+:\d+)' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+    if ($found) { $candidates += $found; break }
+    Start-Sleep -Seconds 2
+}
+if (Test-Path $deviceFile) { $candidates += (Get-Content $deviceFile -TotalCount 1).Trim() }
+$Device = $candidates | Where-Object { $_ } | Select-Object -Unique | Where-Object { Test-Device $_ } | Select-Object -First 1
+if (-not $Device) {
+    Write-Output "PHONE: not found on the Wi-Fi. Ask the user to check the phone is on the same Wi-Fi as the laptop with Settings > Developer options > Wireless debugging turned on. If it still isn't found, ask for ""IP address & Port"" from that screen and pass -Device."
     exit 2
 }
 Set-Content -Path $deviceFile -Value $Device -Encoding ascii

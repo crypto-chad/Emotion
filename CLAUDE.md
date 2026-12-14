@@ -30,7 +30,7 @@ The tests also post their report to the account's Saved Messages. To check a new
 Other things you can do over adb: `adb logcat -d -b crash` for crashes, `adb exec-out screencap -p > file.png` for a screenshot (redirect in Bash, not PowerShell). adb is `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`.
 
 When the script can't do it alone:
-- Exit 2, phone not reachable: the phone's port changes after a reboot or Wi-Fi change. Ask the user for "IP address & Port" from Settings > Developer options > Wireless debugging, then pass `-Device`. The script remembers it.
+- Exit 2, phone not found: the script finds the phone on the Wi-Fi by itself, even after its port changes, so this means Wireless debugging is off or the phone is on another network. Ask the user to turn it on. Only if it still fails, ask for "IP address & Port" from Settings > Developer options > Wireless debugging and pass `-Device`.
 - Exit 4, install failed with VERIFICATION_FAILURE: the phone is probably locked. Ask the user to unlock it.
 - Only one phone: other sessions may install their own build over yours. Check `APP: versionCode` in the output before trusting a result.
 
