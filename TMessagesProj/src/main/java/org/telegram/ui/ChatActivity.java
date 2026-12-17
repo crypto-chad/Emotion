@@ -13840,6 +13840,43 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
         }
     }
 
+    private boolean emotionStickerStopPending;
+
+    /**
+     * The playing sound sticker has no bubble on screen right now. While it's being sent that's often
+     * only for a moment, so this checks again shortly and stops it only if it's still gone. Returns
+     * false for anything that isn't a sound sticker, which is then handled as usual.
+     */
+    private boolean delayEmotionStickerStop(MessageObject playing) {
+        if (!org.telegram.emotion.EmotionStickerSound.shouldDelayStop(playing)) {
+            return false;
+        }
+        if (playing.currentAccount != currentAccount || playing.getDialogId() != dialog_id && playing.getDialogId() != mergeDialogId) {
+            return true; // another chat's sticker; that chat looks after it
+        }
+        if (!emotionStickerStopPending) {
+            emotionStickerStopPending = true;
+            AndroidUtilities.runOnUIThread(() -> {
+                emotionStickerStopPending = false;
+                MessageObject current = MediaController.getInstance().getPlayingMessageObject();
+                if (chatListView == null || current == null || !current.isVideoStickerDisplay() || current.currentAccount != currentAccount
+                        || current.getDialogId() != dialog_id && current.getDialogId() != mergeDialogId) {
+                    return;
+                }
+                for (int a = 0, count = chatListView.getChildCount(); a < count; a++) {
+                    View view = chatListView.getChildAt(a);
+                    if (view instanceof ChatMessageCell && MediaController.getInstance().isPlayingMessage(((ChatMessageCell) view).getMessageObject())
+                            && view.getBottom() > 0 && view.getTop() < chatListView.getMeasuredHeight()) {
+                        updateTextureViewPosition(false, false);
+                        return;
+                    }
+                }
+                MediaController.getInstance().cleanupPlayer(true, true);
+            }, org.telegram.emotion.EmotionStickerSound.STOP_DELAY_MS);
+        }
+        return true;
+    }
+
     private boolean removingFromParent;
     @Override
     public void onRemoveFromParent() {
@@ -15785,7 +15822,9 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
             MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
             if (messageObject != null && messageObject.eventId == 0) {
                 if (!foundTextureViewMessage) {
-                    if (checkTextureViewPosition && messageObject.isVideo()) {
+                    if (delayEmotionStickerStop(messageObject)) {
+                        // Decided a moment later, once the sticker's bubble has settled.
+                    } else if (checkTextureViewPosition && messageObject.isVideo()) {
                         MediaController.getInstance().cleanupPlayer(true, true);
                     } else {
                         videoPlayerContainer.setTranslationY(-AndroidUtilities.roundPlayingMessageSize(isSideMenued()) - 100);
@@ -16216,7 +16255,9 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
             if (!foundTextureViewMessage) {
                 MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
                 if (messageObject != null) {
-                    if (checkTextureViewPosition && messageObject.isVideo()) {
+                    if (delayEmotionStickerStop(messageObject)) {
+                        // Decided a moment later, once the sticker's bubble has settled.
+                    } else if (checkTextureViewPosition && messageObject.isVideo()) {
                         MediaController.getInstance().cleanupPlayer(true, true);
                     } else {
                         videoPlayerContainer.setTranslationY(-AndroidUtilities.roundPlayingMessageSize(isSideMenued()) - 100);

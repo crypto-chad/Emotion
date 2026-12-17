@@ -3582,6 +3582,12 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 file = null;
             }
         }
+        if (file == null) {
+            // A sound sticker's own copy on this phone: streaming an unsent one from Telegram fails
+            // once its file reference has expired.
+            file = org.telegram.emotion.EmotionStickerSound.getLocalFile(messageObject);
+            exists = file != null;
+        }
         final File cacheFile = file != null ? file : FileLoader.getInstance(messageObject.currentAccount).getPathToMessage(messageObject.messageOwner);
         boolean canStream = SharedConfig.streamMedia && (messageObject.isMusic() || messageObject.isRoundVideo() || messageObject.isVideo() && messageObject.canStreamVideo()) && !messageObject.shouldEncryptPhotoOrVideo() && !DialogObject.isEncryptedDialog(messageObject.getDialogId());
         if (cacheFile != file && !(exists = cacheFile.exists()) && !canStream) {

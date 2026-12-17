@@ -315,6 +315,13 @@ public final class EmotionStickers {
         return true;
     }
 
+    /** The backend's copy of this message's sticker if it's on this phone already, or null. */
+    static File getCachedFile(MessageObject message) {
+        String hash = getHash(message);
+        File file = hash != null ? getCacheFile(hash) : null;
+        return file != null && file.length() > 0 ? file : null;
+    }
+
     private static boolean isUnsent(MessageObject message) {
         return message.isSending() || message.isSendError();
     }
