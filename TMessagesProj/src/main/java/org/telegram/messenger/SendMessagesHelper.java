@@ -6886,6 +6886,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         return maxDelayedMessage;
     }
 
+    /** Sends (by random_id) already retried with a renewed sound sticker copy. */
+    private final java.util.Set<Long> emotionRenewedSends = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+
     protected void performSendMessageRequest(final TLObject req, final MessageObject msgObj, final String originalPath, DelayedMessage parentMessage, boolean check, DelayedMessage delayedMessage, Object parentObject, HashMap<String, String> params, boolean scheduled) {
         if (!(req instanceof TLRPC.TL_messages_editMessage)) {
             if (check) {
@@ -6909,7 +6912,25 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                     && (FileRefController.isFileRefError(error.text) || "MEDIA_EMPTY".equals(error.text))) {
                 TLRPC.InputDocument sentDocument = ((TLRPC.TL_inputMediaDocument) ((TLRPC.TL_messages_sendMedia) req).media).id;
                 if (sentDocument != null) {
-                    org.telegram.emotion.EmotionStickerRefs.onDocumentRefused(currentAccount, sentDocument.id, error.text);
+                    org.telegram.emotion.EmotionStickerRefs.onDocumentRefused(currentAccount, sentDocument, error.text);
+                }
+                // A sound sticker's copy expired: upload the small backend file again and send that,
+                // instead of falling through to converting and uploading the original video. Once per
+                // message; a second refusal takes Telegram's usual path below.
+                final String emotionHash = org.telegram.emotion.EmotionStickers.getHash(msgObj);
+                if (sentDocument != null && emotionHash != null && emotionRenewedSends.add(newMsgObj.random_id)) {
+                    AndroidUtilities.runOnUIThread(() -> org.telegram.emotion.EmotionStickerRefs.renewForSend(currentAccount, emotionHash, document -> {
+                        if (!isSendingMessage(newMsgObj.id)) {
+                            return; // cancelled meanwhile
+                        }
+                        if (document != null) {
+                            sentDocument.id = document.id;
+                            sentDocument.access_hash = document.access_hash;
+                            sentDocument.file_reference = document.file_reference;
+                        }
+                        performSendMessageRequest(req, msgObj, originalPath, parentMessage, check, delayedMessage, parentObject, params, scheduled);
+                    }));
+                    return;
                 }
             }
             if (error != null && (req instanceof TLRPC.TL_messages_sendMedia || req instanceof TLRPC.TL_messages_editMessage) && FileRefController.isFileRefError(error.text)) {

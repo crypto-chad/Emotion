@@ -127,6 +127,16 @@ public final class EmotionStickers {
         return TextUtils.isEmpty(path) ? null : prefs().getString(path, null);
     }
 
+    /** A file on this phone that is registered under this hash and still exists, or null. */
+    static String findUploadedPath(String hash) {
+        for (java.util.Map.Entry<String, ?> entry : prefs().getAll().entrySet()) {
+            if (hash.equals(entry.getValue()) && new File(entry.getKey()).exists()) {
+                return entry.getKey();
+            }
+        }
+        return null;
+    }
+
     /** Every sticker this device uploaded, once each. */
     static ArrayList<String> getAllUploadedHashes() {
         ArrayList<String> hashes = new ArrayList<>();
@@ -234,11 +244,15 @@ public final class EmotionStickers {
         if (file == null || !file.exists()) {
             return;
         }
-        if (isSentFromThisDevice(message)) {
-            return;
+        // An unsent message's attachPath is where the send path puts the file it uploads, so it
+        // stays untouched; only what the cell plays is pointed at our copy.
+        if (!isUnsent(message)) {
+            if (isSentFromThisDevice(message)) {
+                return;
+            }
+            message.messageOwner.attachPath = file.getAbsolutePath();
+            message.attachPathExists = true;
         }
-        message.messageOwner.attachPath = file.getAbsolutePath();
-        message.attachPathExists = true;
 
         VideoPlayer.VideoUri uri = new VideoPlayer.VideoUri();
         uri.currentAccount = message.currentAccount;
@@ -276,6 +290,9 @@ public final class EmotionStickers {
      */
     public static boolean shouldWaitForFile(MessageObject message, Listener listener) {
         String hash = getHash(message);
+        if (hash != null && isUnsent(message)) {
+            return shouldHoldUnsent(message, hash, listener);
+        }
         if (hash == null || message.scheduled || isSentFromThisDevice(message)) {
             return false;
         }
@@ -295,6 +312,31 @@ public final class EmotionStickers {
         }
         fetch.listeners.add(new WeakReference<>(listener));
         EmotionDebugReport.onWaiting(hash);
+        return true;
+    }
+
+    private static boolean isUnsent(MessageObject message) {
+        return message.isSending() || message.isSendError();
+    }
+
+    /**
+     * An unsent sticker plays only from a file on this phone. It points at this account's prepared
+     * Telegram copy, and if that copy's reference has expired it can't be renewed through a message
+     * the server doesn't have: streaming it fails and restarts many times a second.
+     */
+    private static boolean shouldHoldUnsent(MessageObject message, String hash, Listener listener) {
+        attachCachedFile(message);
+        if (message.cachedQuality != null) {
+            return false;
+        }
+        String attachPath = message.messageOwner.attachPath;
+        if (!TextUtils.isEmpty(attachPath) && new File(attachPath).exists()) {
+            return false;
+        }
+        Fetch fetch = startFetch(hash);
+        if (fetch != null) {
+            fetch.listeners.add(new WeakReference<>(listener));
+        }
         return true;
     }
 

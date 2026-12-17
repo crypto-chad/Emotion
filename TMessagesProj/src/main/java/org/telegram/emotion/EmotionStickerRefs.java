@@ -8,12 +8,14 @@ import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLRPC;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -30,6 +32,10 @@ import java.util.concurrent.Executors;
  * happens in the background ("preparing"), after an upload and when the sticker panel shows a
  * sticker that isn't prepared yet. The result is kept per account, keyed by the sticker's hash.
  *
+ * Telegram expires these references (refused after three days in testing; the exact limit isn't
+ * known), so old ones are uploaded again in the background, and a refused send is retried with a
+ * new one (renewForSend).
+ *
  * Methods run on the UI thread unless noted.
  */
 public final class EmotionStickerRefs {
@@ -38,12 +44,17 @@ public final class EmotionStickerRefs {
     private static final int MAX_NOT_ON_BACKEND_ATTEMPTS = 12;
     private static final long NOT_ON_BACKEND_RETRY_MS = 10 * 1000;
     private static final long FAILURE_BACKOFF_MS = 5 * 60 * 1000;
+    /** A copy older than this is uploaded again when the panel shows it, before it can expire. */
+    private static final long RENEW_AFTER_MS = 20 * 60 * 60 * 1000;
+    /** How long a refused send waits for a new copy before falling back to a normal upload. */
+    private static final long RENEW_FOR_SEND_TIMEOUT_MS = 10 * 1000;
 
     private static final ExecutorService executor = Executors.newSingleThreadExecutor();
     private static final HashMap<String, TLRPC.Document> loaded = new HashMap<>();
     private static final HashSet<String> preparing = new HashSet<>();
     private static final HashMap<String, Long> failedAt = new HashMap<>();
     private static final HashMap<String, String> lastErrors = new HashMap<>();
+    private static final HashMap<String, ArrayList<Utilities.Callback<TLRPC.Document>>> waiters = new HashMap<>();
 
     private EmotionStickerRefs() {
     }
@@ -54,6 +65,16 @@ public final class EmotionStickerRefs {
 
     private static SharedPreferences prefs(int account) {
         return ApplicationLoader.applicationContext.getSharedPreferences("emotion_sticker_refs_" + account, 0);
+    }
+
+    /** When each copy was made. Kept apart from prefs(), whose keys are all sticker hashes. */
+    private static SharedPreferences times(int account) {
+        return ApplicationLoader.applicationContext.getSharedPreferences("emotion_sticker_ref_times_" + account, 0);
+    }
+
+    private static boolean isOld(int account, String hash) {
+        long age = System.currentTimeMillis() - times(account).getLong(hash, 0);
+        return age < 0 || age > RENEW_AFTER_MS;
     }
 
     /** This account's own Telegram copy of the sticker, or null if it isn't prepared yet. Any thread. */
@@ -86,12 +107,13 @@ public final class EmotionStickerRefs {
         }
     }
 
-    private static void store(int account, String hash, TLRPC.Document document) {
+    static void store(int account, String hash, TLRPC.Document document) {
         SerializedData data = new SerializedData(document.getObjectSize());
         document.serializeToStream(data);
         String serialized = Base64.encodeToString(data.toByteArray(), Base64.NO_WRAP);
         data.cleanup();
         prefs(account).edit().putString(hash, serialized).apply();
+        times(account).edit().putLong(hash, System.currentTimeMillis()).apply();
         synchronized (loaded) {
             loaded.put(key(account, hash), document);
         }
@@ -101,11 +123,12 @@ public final class EmotionStickerRefs {
      * Telegram refused a send of this document. Forgets any prepared copy it came from, so the
      * next tap uploads a new one instead of failing the same way. Any thread.
      */
-    public static void onDocumentRefused(int account, long documentId, String error) {
+    public static void onDocumentRefused(int account, TLRPC.InputDocument refused, String error) {
         SharedPreferences prefs = prefs(account);
         for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
             TLRPC.Document document = get(account, entry.getKey());
-            if (document != null && document.id == documentId) {
+            // The reference too, so a copy renewed while this send was under way is kept.
+            if (document != null && document.id == refused.id && Arrays.equals(document.file_reference, refused.file_reference)) {
                 FileLog.d("EmotionStickerRefs: Telegram refused the prepared copy of " + entry.getKey() + " (" + error + "), forgetting it");
                 prefs.edit().remove(entry.getKey()).apply();
                 synchronized (loaded) {
@@ -116,7 +139,46 @@ public final class EmotionStickerRefs {
         }
     }
 
-    /** Prepares this account's copy of each sticker that doesn't have one yet. */
+    /**
+     * Telegram refused this sticker's copy on a send. Hands back a working one, uploading the small
+     * backend file again if needed, or null if that fails or takes too long.
+     */
+    public static void renewForSend(int account, String hash, Utilities.Callback<TLRPC.Document> done) {
+        // The refused copy is already forgotten, so one that is here was renewed meanwhile.
+        TLRPC.Document current = get(account, hash);
+        if (current != null) {
+            done.run(current);
+            return;
+        }
+        String key = key(account, hash);
+        boolean[] finished = new boolean[1];
+        Utilities.Callback<TLRPC.Document> once = document -> {
+            if (!finished[0]) {
+                finished[0] = true;
+                done.run(document);
+            }
+        };
+        ArrayList<Utilities.Callback<TLRPC.Document>> list = waiters.get(key);
+        if (list == null) {
+            waiters.put(key, list = new ArrayList<>());
+        }
+        list.add(once);
+        AndroidUtilities.runOnUIThread(() -> once.run(null), RENEW_FOR_SEND_TIMEOUT_MS);
+        if (preparing.add(key)) {
+            download(account, hash, MAX_NOT_ON_BACKEND_ATTEMPTS);
+        }
+    }
+
+    private static void notifyWaiters(String key, TLRPC.Document document) {
+        ArrayList<Utilities.Callback<TLRPC.Document>> list = waiters.remove(key);
+        if (list != null) {
+            for (int i = 0; i < list.size(); i++) {
+                list.get(i).run(document);
+            }
+        }
+    }
+
+    /** Prepares this account's copy of each sticker that doesn't have one yet, or has an old one. */
     public static void ensurePrepared(int account, ArrayList<String> hashes) {
         for (int i = 0; i < hashes.size(); i++) {
             ensurePrepared(account, hashes.get(i));
@@ -124,7 +186,7 @@ public final class EmotionStickerRefs {
     }
 
     public static void ensurePrepared(int account, String hash) {
-        if (hash == null || !UserConfig.getInstance(account).isClientActivated() || get(account, hash) != null) {
+        if (hash == null || !UserConfig.getInstance(account).isClientActivated() || get(account, hash) != null && !isOld(account, hash)) {
             return;
         }
         String key = key(account, hash);
@@ -189,6 +251,7 @@ public final class EmotionStickerRefs {
                     failedAt.remove(key(account, hash));
                     lastErrors.remove(key(account, hash));
                     FileLog.d("EmotionStickerRefs: prepared " + hash + " in " + (System.currentTimeMillis() - start) + " ms, " + document.thumbs.size() + " thumbs");
+                    notifyWaiters(key(account, hash), document);
                 } else {
                     fail(account, hash, "uploadMedia: " + (error != null ? error.code + " " + error.text : String.valueOf(response)));
                 }
@@ -202,6 +265,7 @@ public final class EmotionStickerRefs {
         preparing.remove(key);
         failedAt.put(key, System.currentTimeMillis());
         lastErrors.put(key, reason);
+        notifyWaiters(key, null);
     }
 
     public static String getMenuTitle() {
