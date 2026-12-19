@@ -13841,6 +13841,65 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
     }
 
     private boolean emotionStickerStopPending;
+    private boolean emotionAutoplayScheduled;
+    private final Runnable emotionAutoplayCheck = () -> {
+        emotionAutoplayScheduled = false;
+        checkEmotionStickerAutoplay();
+    };
+
+    /** Checks soon, once scrolling or binding has settled, whether a sound sticker should play by itself. */
+    private void scheduleEmotionStickerAutoplay() {
+        if (!emotionAutoplayScheduled) {
+            emotionAutoplayScheduled = true;
+            AndroidUtilities.runOnUIThread(emotionAutoplayCheck, 150);
+        }
+    }
+
+    /**
+     * Plays a sticker's sound by itself if the user can see it: the user's own sticker being sent,
+     * or else the newest received sticker not heard yet. An older unheard one never plays by itself,
+     * so of several arriving together only the last one is heard.
+     */
+    private void checkEmotionStickerAutoplay() {
+        if (paused || inPreviewMode || chatListView == null || fragmentView == null) {
+            return;
+        }
+        int newestUnheard = 0;
+        for (int a = 0, size = messages.size(); a < size; a++) {
+            MessageObject message = messages.get(a);
+            if (message.getId() > newestUnheard && org.telegram.emotion.EmotionStickerSound.isUnheard(message)) {
+                newestUnheard = message.getId();
+            }
+        }
+        float clipTop = chatListViewPaddingTop;
+        float clipBottom = chatListView.getMeasuredHeight() - blurredViewBottomOffset;
+        MessageObject unsent = null;
+        MessageObject received = null;
+        for (int a = 0, count = chatListView.getChildCount(); a < count; a++) {
+            View view = chatListView.getChildAt(a);
+            if (!(view instanceof ChatMessageCell)) {
+                continue;
+            }
+            ChatMessageCell cell = (ChatMessageCell) view;
+            MessageObject message = cell.getMessageObject();
+            if (message == null || !cell.isEmotionStickerReady()) {
+                continue;
+            }
+            float centerY = cell.getY() + cell.getPhotoImage().getCenterY();
+            if (centerY < clipTop || centerY > clipBottom) {
+                continue;
+            }
+            if (org.telegram.emotion.EmotionStickerSound.shouldPlayUnsent(message)) {
+                unsent = message;
+            } else if (newestUnheard != 0 && message.getId() == newestUnheard) {
+                received = message;
+            }
+        }
+        MessageObject toPlay = unsent != null ? unsent : received;
+        if (toPlay != null) {
+            org.telegram.emotion.EmotionStickerSound.autoplay(toPlay);
+        }
+    }
 
     /**
      * The playing sound sticker has no bubble on screen right now. While it's being sent that's often
@@ -15909,6 +15968,7 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
         if (chatListView == null || fragmentView == null) {
             return;
         }
+        scheduleEmotionStickerAutoplay();
         int count = chatListView.getChildCount();
         int height = chatListView.getMeasuredHeight();
         int minPositionHolder = Integer.MAX_VALUE;
@@ -29727,6 +29787,7 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
     public void onResume() {
         super.onResume();
         setEmotionChatShown(true);
+        scheduleEmotionStickerAutoplay();
         checkShowBlur(false);
         activityResumeTime = System.currentTimeMillis();
         if (openImport && getSendMessagesHelper().getImportingHistory(dialog_id) != null) {
@@ -38129,6 +38190,11 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
         @Override
         public boolean isReplyOrSelf() {
             return UserObject.isReplyUser(currentUser) || UserObject.isUserSelf(currentUser);
+        }
+
+        @Override
+        public void onEmotionStickerReady(ChatMessageCell cell) {
+            scheduleEmotionStickerAutoplay();
         }
 
         @Override

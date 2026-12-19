@@ -404,7 +404,7 @@ public final class EmotionStickers {
      * Lets one phone test the recipient flow: in debug builds, a sticker it sent to its own
      * Saved Messages is treated as received, so it's fetched from the backend and played.
      */
-    private static boolean isSelfTest(MessageObject message) {
+    static boolean isSelfTest(MessageObject message) {
         return BuildVars.DEBUG_VERSION && message.getDialogId() == UserConfig.getInstance(message.currentAccount).getClientUserId();
     }
 

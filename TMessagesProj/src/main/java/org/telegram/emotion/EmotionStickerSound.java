@@ -1,21 +1,33 @@
 package org.telegram.emotion;
 
+import android.content.SharedPreferences;
+
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.UserConfig;
+import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.ui.Components.VideoPlayer;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Locale;
 
 /**
- * Keeps a sticker's sound going. The sound comes from MediaController's player, and the chat stops
+ * Decides when a sticker's sound plays, and keeps it going.
+ *
+ * A received sticker plays its sound by itself once, the first time the user sees it; after that
+ * only a tap plays it. When several arrive together only the newest one does: each chat remembers
+ * the newest sticker heard there, and anything older counts as heard. The user's own sticker plays
+ * its sound once while it's being sent. The chat picks which on-screen sticker that is.
+ *
+ * Keeping it going: The sound comes from MediaController's player, and the chat stops
  * that player whenever the playing message has no bubble on screen. A sticker being sent has none
  * for a moment, twice: while its bubble is being added, and while it's replaced once the server has
  * the message. The chat therefore waits a little before it stops a sticker.
@@ -25,14 +37,91 @@ public final class EmotionStickerSound {
     /** Longer than a bubble takes to be added or replaced. */
     public static final long STOP_DELAY_MS = 300;
 
+    private static final String PREFS_NAME = "emotion_sticker_sound";
+
     private static final long TEST_LENGTH_MS = 5000;
+    private static final long AUTOPLAY_TEST_LENGTH_MS = 55000;
+    private static final int AUTOPLAY_TEST_DELAY_S = 15;
     private static final long TEST_SAMPLE_MS = 50;
     private static final long TEST_MIN_PLAYED_MS = 1500;
 
     /** Set only by the "soundold" debug test, to compare with how it was before. */
     private static boolean oldBehaviour;
 
+    /** Unsent stickers whose sound already played by itself, by account and local id. */
+    private static final HashSet<String> playedUnsent = new HashSet<>();
+
     private EmotionStickerSound() {
+    }
+
+    /** A received sound sticker newer than any heard in its chat. */
+    public static boolean isUnheard(MessageObject message) {
+        return isReceived(message) && message.getId() > getHeardUpTo(message);
+    }
+
+    /** The user's own sticker, being sent, whose sound hasn't played yet. */
+    public static boolean shouldPlayUnsent(MessageObject message) {
+        return message != null && message.isVideoStickerDisplay() && message.isSending() && !playedUnsent.contains(unsentKey(message));
+    }
+
+    /** Plays the sound of a sticker the chat chose to play by itself, and remembers it was heard. */
+    public static void autoplay(MessageObject message) {
+        if (message.isSending()) {
+            playedUnsent.add(unsentKey(message));
+        } else {
+            markHeard(message);
+        }
+        MediaController controller = MediaController.getInstance();
+        if (!controller.isPlayingMessage(message) || controller.isMessagePaused()) {
+            controller.playMessage(message);
+        }
+    }
+
+    /** A tap on a sticker: turns its sound off if it's playing, otherwise plays it from the start. */
+    public static void toggle(MessageObject message) {
+        if (message == null) {
+            return;
+        }
+        MediaController controller = MediaController.getInstance();
+        if (controller.isPlayingMessage(message) && !controller.isMessagePaused()) {
+            controller.cleanupPlayer(true, true);
+            return;
+        }
+        markHeard(message);
+        controller.playMessage(message);
+    }
+
+    /**
+     * A sticker someone else sent, delivered to this chat. In debug builds a sticker this phone
+     * scheduled into its own Saved Messages counts too, so one phone can test it.
+     */
+    private static boolean isReceived(MessageObject message) {
+        if (message == null || !message.isVideoStickerDisplay() || message.scheduled || message.getId() <= 0) {
+            return false;
+        }
+        return !message.isOut() || EmotionStickers.isSelfTest(message) && message.messageOwner.from_scheduled;
+    }
+
+    private static void markHeard(MessageObject message) {
+        if (isReceived(message) && message.getId() > getHeardUpTo(message)) {
+            prefs().edit().putInt(chatKey(message), message.getId()).apply();
+        }
+    }
+
+    private static int getHeardUpTo(MessageObject message) {
+        return prefs().getInt(chatKey(message), 0);
+    }
+
+    private static String chatKey(MessageObject message) {
+        return message.currentAccount + "_" + message.getDialogId();
+    }
+
+    private static String unsentKey(MessageObject message) {
+        return message.currentAccount + "_" + message.getDialogId() + "_" + message.getId();
+    }
+
+    private static SharedPreferences prefs() {
+        return ApplicationLoader.applicationContext.getSharedPreferences(PREFS_NAME, 0);
     }
 
     /** Whether the chat should check again after STOP_DELAY_MS instead of stopping this message now. */
@@ -55,18 +144,7 @@ public final class EmotionStickerSound {
             EmotionTestLog.result(name, "FAIL", "open this account's Saved Messages first");
             return;
         }
-        String path = null;
-        ArrayList<EmotionSavedPacks.PackPaths> saved = EmotionSavedPacks.getPackPaths(account);
-        if (!saved.isEmpty()) {
-            path = saved.get(0).paths.get(0);
-        } else {
-            for (String hash : EmotionStickers.getAllUploadedHashes()) {
-                path = EmotionStickers.findUploadedPath(hash);
-                if (path != null) {
-                    break;
-                }
-            }
-        }
+        String path = findTestStickerPath(account);
         String hash = EmotionStickers.getUploadedHash(path);
         if (hash == null) {
             EmotionTestLog.result(name, "FAIL", "no sticker with a file on this phone");
@@ -77,6 +155,72 @@ public final class EmotionStickerSound {
         SendMessagesHelper.prepareSendingVideoSticker(AccountInstance.getInstance(account), path, null, null, null, selfId,
                 null, null, null, null, null, 0, null, true, 0, false, false, null, null, 0, 0, 0, 0, null);
         sample(name, hash, System.currentTimeMillis(), new TestState());
+    }
+
+    private static String findTestStickerPath(int account) {
+        ArrayList<EmotionSavedPacks.PackPaths> saved = EmotionSavedPacks.getPackPaths(account);
+        if (!saved.isEmpty()) {
+            return saved.get(0).paths.get(0);
+        }
+        for (String hash : EmotionStickers.getAllUploadedHashes()) {
+            String path = EmotionStickers.findUploadedPath(hash);
+            if (path != null) {
+                return path;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Debug test "autoplay": with this account's Saved Messages open, schedules two stickers to
+     * arrive there together, as if received, and checks that only the newer one plays its sound,
+     * and only once.
+     */
+    static void runAutoplayTest(int account, String name) {
+        long selfId = UserConfig.getInstance(account).getClientUserId();
+        if (account != UserConfig.selectedAccount || !MessagesController.getInstance(account).isDialogVisible(selfId, false)) {
+            EmotionTestLog.result(name, "FAIL", "open this account's Saved Messages first");
+            return;
+        }
+        String path = findTestStickerPath(account);
+        if (EmotionStickers.getUploadedHash(path) == null) {
+            EmotionTestLog.result(name, "FAIL", "no sticker with a file on this phone");
+            return;
+        }
+        MediaController.getInstance().cleanupPlayer(true, true);
+        int date = ConnectionsManager.getInstance(account).getCurrentTime() + AUTOPLAY_TEST_DELAY_S;
+        for (int i = 0; i < 2; i++) {
+            SendMessagesHelper.prepareSendingVideoSticker(AccountInstance.getInstance(account), path, null, null, null, selfId,
+                    null, null, null, null, null, 0, null, true, date, false, false, null, null, 0, 0, 0, 0, null);
+        }
+        sampleAutoplay(name, account, selfId, System.currentTimeMillis(), new AutoplayState());
+    }
+
+    private static class AutoplayState {
+        final ArrayList<Integer> starts = new ArrayList<>();
+        int playingId;
+    }
+
+    private static void sampleAutoplay(String name, int account, long selfId, long start, AutoplayState state) {
+        MessageObject playing = MediaController.getInstance().getPlayingMessageObject();
+        int id = playing != null && playing.isVideoStickerDisplay() && playing.getDialogId() == selfId && MediaController.getInstance().getVideoPlayer() != null ? playing.getId() : 0;
+        if (id != state.playingId) {
+            if (id != 0) {
+                state.starts.add(id);
+            }
+            state.playingId = id;
+        }
+        if (System.currentTimeMillis() - start < AUTOPLAY_TEST_LENGTH_MS) {
+            AndroidUtilities.runOnUIThread(() -> sampleAutoplay(name, account, selfId, start, state), TEST_SAMPLE_MS);
+            return;
+        }
+        ArrayList<MessageObject> last = MessagesController.getInstance(account).dialogMessage.get(selfId);
+        MessageObject newest = last != null && !last.isEmpty() ? last.get(0) : null;
+        boolean newestIsSticker = newest != null && newest.isVideoStickerDisplay();
+        int newestId = newest != null ? newest.getId() : 0;
+        boolean pass = newestIsSticker && state.starts.size() == 1 && state.starts.get(0) == newestId;
+        EmotionTestLog.result(name, pass ? "PASS" : "FAIL", "sound started for messages " + state.starts + ", newest message " + newestId
+                + (newestIsSticker ? " (a sticker)" : " (not a sticker)"));
     }
 
     private static class TestState {

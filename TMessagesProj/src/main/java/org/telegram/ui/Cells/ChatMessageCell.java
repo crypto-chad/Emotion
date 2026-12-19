@@ -483,6 +483,14 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             return false;
         }
 
+        /** The cell now shows a sound sticker's video; the chat decides whether its sound plays by itself. */
+        default void onEmotionStickerReady(ChatMessageCell cell) {
+        }
+
+        default void onEmotionStickerTapped(ChatMessageCell cell) {
+            org.telegram.emotion.EmotionStickerSound.toggle(cell.getMessageObject());
+        }
+
         default void didPressExtendedMediaPreview(ChatMessageCell cell, TLRPC.KeyboardButton button) {
         }
 
@@ -5203,7 +5211,27 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         return StaticLayoutEx.createStaticLayout(stringBuilder, paint, maxWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, dp(1), false, TextUtils.TruncateAt.END, maxWidth, maxLines, true);
     }
 
+    /** A tap on a sound sticker turns its sound on or off, unless it still has to be downloaded. */
+    private boolean handleEmotionStickerTap() {
+        if (currentMessageObject == null || !currentMessageObject.isVideoStickerDisplay() || documentAttachType != DOCUMENT_ATTACH_TYPE_VIDEO || buttonState == 0) {
+            return false;
+        }
+        if (delegate != null) {
+            delegate.onEmotionStickerTapped(this);
+        }
+        return true;
+    }
+
+    /** Whether this cell is showing a sound sticker's video, so its sound can start in step with it. */
+    public boolean isEmotionStickerReady() {
+        return currentMessageObject != null && currentMessageObject.isVideoStickerDisplay() && documentAttachType == DOCUMENT_ATTACH_TYPE_VIDEO
+                && autoPlayingMedia && photoImage.getAnimation() != null && !currentMessageObject.needDrawBluredPreview();
+    }
+
     private void didClickedImage() {
+        if (handleEmotionStickerTap()) {
+            return;
+        }
         if (currentMessageObject.hasMediaSpoilers() && !currentMessageObject.needDrawBluredPreview() && !currentMessageObject.isMediaSpoilersRevealed) {
             if (delegate != null && currentMessageObject.isSensitive()) {
                 delegate.didPressRevealSensitiveContent(this);
@@ -9544,6 +9572,14 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     if (w < timeWidthTotal) {
                         w = timeWidthTotal;
                     }
+                    if (messageObject.isVideoStickerDisplay() && currentMessagesGroup == null) {
+                        // A sound sticker is a square the size of an ordinary sticker, showing the middle of the video.
+                        if (AndroidUtilities.isTablet()) {
+                            w = h = (int) (AndroidUtilities.getMinTabletSide() * 0.4f);
+                        } else {
+                            w = h = (int) (Math.min(getParentWidth(), AndroidUtilities.displaySize.y) * 0.5f);
+                        }
+                    }
 
                     if (messageObject.isRoundVideo()) {
                         w = h = Math.min(w, h);
@@ -9800,7 +9836,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     }
 
                     int minWidth = (int) (Theme.chat_infoPaint.measureText("100%") + dp(100/*48*/)/* + timeWidth*/);
-                    if (currentMessagesGroup == null && (documentAttachType == DOCUMENT_ATTACH_TYPE_VIDEO || documentAttachType == DOCUMENT_ATTACH_TYPE_GIF) && photoWidth < minWidth) {
+                    if (currentMessagesGroup == null && (documentAttachType == DOCUMENT_ATTACH_TYPE_VIDEO || documentAttachType == DOCUMENT_ATTACH_TYPE_GIF) && photoWidth < minWidth && !messageObject.isVideoStickerDisplay()) {
                         photoWidth = minWidth;
                         backgroundWidth = photoWidth + dp(8);
                         if (!mediaBackground) {
@@ -16437,6 +16473,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     private void didPressButton(boolean animated, boolean video) {
+        if (handleEmotionStickerTap()) {
+            return;
+        }
         if (delegate != null && currentMessageObject.isSensitive() && currentMessageObject.hasMediaSpoilers() && !currentMessageObject.needDrawBluredPreview() && !currentMessageObject.isMediaSpoilersRevealed) {
             delegate.didPressRevealSensitiveContent(this);
             return;
@@ -16696,8 +16735,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         photoImage.setImage(ImageLocation.getForDocument(documentAttach), ImageLoader.AUTOPLAY_FILTER, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoObject instanceof TLRPC.TL_photoStrippedSize || currentPhotoObject != null && "s".equals(currentPhotoObject.type) ? currentPhotoFilterThumb : currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, documentAttach.size, null, currentMessageObject, 0);
                     }
                     if (isVideoStickerWorkaround) {
-                        if (!MediaController.getInstance().isPlayingMessage(currentMessageObject) || MediaController.getInstance().isMessagePaused()) {
-                            MediaController.getInstance().playMessage(currentMessageObject);
+                        if (delegate != null) {
+                            delegate.onEmotionStickerReady(this);
                         }
                         photoImage.setAllowStartAnimation(true);
                         photoImage.startAnimation();
@@ -16782,8 +16821,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             if (imageReceiver == photoImage && !thumb && documentAttachType == DOCUMENT_ATTACH_TYPE_VIDEO && currentMessageObject.isVideoStickerDisplay() && autoPlayingMedia && !currentMessageObject.needDrawBluredPreview()) {
                 org.telegram.emotion.EmotionStickers.reportVideoShownInDebug(currentMessageObject);
                 animatingNoSound = 0;
-                if (!MediaController.getInstance().isPlayingMessage(currentMessageObject) || MediaController.getInstance().isMessagePaused()) {
-                    MediaController.getInstance().playMessage(currentMessageObject);
+                if (delegate != null) {
+                    delegate.onEmotionStickerReady(this);
                 }
             }
         }
