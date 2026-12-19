@@ -16,6 +16,7 @@ import org.telegram.ui.Components.VideoPlayer;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
 
@@ -48,8 +49,16 @@ public final class EmotionStickerSound {
     /** Set only by the "soundold" debug test, to compare with how it was before. */
     private static boolean oldBehaviour;
 
-    /** Unsent stickers whose sound already played by itself, by account and local id. */
+    /** How long after the server took the user's sticker its sound may still start by itself. */
+    private static final long SENT_PLAY_WINDOW_MS = 10000;
+
+    /** Unsent stickers whose sound already played by itself, by account, chat and local id. */
     private static final HashSet<String> playedUnsent = new HashSet<>();
+    /**
+     * The user's stickers the server took before their sound started, by account, chat and new id,
+     * with the time. A send can finish before the chat gets to start it.
+     */
+    private static final HashMap<String, Long> sentUnplayed = new HashMap<>();
 
     private EmotionStickerSound() {
     }
@@ -59,18 +68,37 @@ public final class EmotionStickerSound {
         return isReceived(message) && message.getId() > getHeardUpTo(message);
     }
 
-    /** The user's own sticker, being sent, whose sound hasn't played yet. */
+    /** The user's own sticker, just sent or being sent, whose sound hasn't played yet. */
     public static boolean shouldPlayUnsent(MessageObject message) {
-        return message != null && message.isVideoStickerDisplay() && message.isSending() && !playedUnsent.contains(unsentKey(message));
+        if (message == null || !message.isVideoStickerDisplay()) {
+            return false;
+        }
+        if (message.isSending()) {
+            return !playedUnsent.contains(unsentKey(message));
+        }
+        Long sentAt = sentUnplayed.get(unsentKey(message));
+        return sentAt != null && System.currentTimeMillis() - sentAt < SENT_PLAY_WINDOW_MS;
+    }
+
+    /** The server took a message the user sent; its id changes from oldId to newId. */
+    public static void onSent(MessageObject message, int oldId, int newId) {
+        if (message == null || !message.isVideoStickerDisplay()) {
+            return;
+        }
+        String prefix = message.currentAccount + "_" + message.getDialogId() + "_";
+        if (!playedUnsent.remove(prefix + oldId)) {
+            sentUnplayed.put(prefix + newId, System.currentTimeMillis());
+        }
     }
 
     /** Plays the sound of a sticker the chat chose to play by itself, and remembers it was heard. */
     public static void autoplay(MessageObject message) {
         if (message.isSending()) {
             playedUnsent.add(unsentKey(message));
-        } else {
+        } else if (sentUnplayed.remove(unsentKey(message)) == null) {
             markHeard(message);
         }
+        FileLog.d("EmotionStickerSound: autoplay message " + message.getId());
         MediaController controller = MediaController.getInstance();
         if (!controller.isPlayingMessage(message) || controller.isMessagePaused()) {
             controller.playMessage(message);

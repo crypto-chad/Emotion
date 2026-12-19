@@ -22360,6 +22360,7 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
                 }
             }
             if (obj != null) {
+                org.telegram.emotion.EmotionStickerSound.onSent(obj, msgId, (Integer) args[1]);
                 checkChecksHint();
                 if (obj.shouldRemoveVideoEditedInfo) {
                     obj.videoEditedInfo = null;
