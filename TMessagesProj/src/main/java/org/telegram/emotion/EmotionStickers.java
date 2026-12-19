@@ -218,6 +218,7 @@ public final class EmotionStickers {
                 EmotionRefTest.onVideoSent(message.currentAccount, message.getDocument());
             }
             EmotionDebugReport.onArrival(message, hash);
+            EmotionStickerSound.onMessageReceived(message);
             prepareInlinePreview(message);
             if (isSelfTest(message) && !message.isSending() && !message.isSendError()) {
                 removeLocalCopies(message, hash);

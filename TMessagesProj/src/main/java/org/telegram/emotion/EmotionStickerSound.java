@@ -73,6 +73,9 @@ public final class EmotionStickerSound {
         if (message == null || !message.isVideoStickerDisplay()) {
             return false;
         }
+        if (message.scheduled || message.messageOwner.date > ConnectionsManager.getInstance(message.currentAccount).getCurrentTime() + 5) {
+            return false;
+        }
         if (message.isSending()) {
             return !playedUnsent.contains(unsentKey(message));
         }
@@ -221,12 +224,23 @@ public final class EmotionStickerSound {
             SendMessagesHelper.prepareSendingVideoSticker(AccountInstance.getInstance(account), path, null, null, null, selfId,
                     null, null, null, null, null, 0, null, true, date, false, false, null, null, 0, 0, 0, 0, null);
         }
-        sampleAutoplay(name, account, selfId, System.currentTimeMillis(), new AutoplayState());
+        runningAutoplayTest = new AutoplayState();
+        sampleAutoplay(name, account, selfId, System.currentTimeMillis(), runningAutoplayTest);
     }
 
     private static class AutoplayState {
         final ArrayList<Integer> starts = new ArrayList<>();
+        final ArrayList<Integer> arrived = new ArrayList<>();
         int playingId;
+    }
+
+    private static AutoplayState runningAutoplayTest;
+
+    /** Messages that just arrived, so the "autoplay" test knows which stickers were delivered. */
+    static void onMessageReceived(MessageObject message) {
+        if (runningAutoplayTest != null && isReceived(message) && !runningAutoplayTest.arrived.contains(message.getId())) {
+            runningAutoplayTest.arrived.add(message.getId());
+        }
     }
 
     private static void sampleAutoplay(String name, int account, long selfId, long start, AutoplayState state) {
@@ -242,13 +256,13 @@ public final class EmotionStickerSound {
             AndroidUtilities.runOnUIThread(() -> sampleAutoplay(name, account, selfId, start, state), TEST_SAMPLE_MS);
             return;
         }
-        ArrayList<MessageObject> last = MessagesController.getInstance(account).dialogMessage.get(selfId);
-        MessageObject newest = last != null && !last.isEmpty() ? last.get(0) : null;
-        boolean newestIsSticker = newest != null && newest.isVideoStickerDisplay();
-        int newestId = newest != null ? newest.getId() : 0;
-        boolean pass = newestIsSticker && state.starts.size() == 1 && state.starts.get(0) == newestId;
-        EmotionTestLog.result(name, pass ? "PASS" : "FAIL", "sound started for messages " + state.starts + ", newest message " + newestId
-                + (newestIsSticker ? " (a sticker)" : " (not a sticker)"));
+        runningAutoplayTest = null;
+        int newest = 0;
+        for (int arrivedId : state.arrived) {
+            newest = Math.max(newest, arrivedId);
+        }
+        boolean pass = state.arrived.size() == 2 && state.starts.size() == 1 && state.starts.get(0) == newest;
+        EmotionTestLog.result(name, pass ? "PASS" : "FAIL", "stickers arrived " + state.arrived + ", sound started for " + state.starts);
     }
 
     private static class TestState {
