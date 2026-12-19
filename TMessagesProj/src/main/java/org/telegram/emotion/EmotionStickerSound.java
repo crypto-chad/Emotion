@@ -12,7 +12,10 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
+import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.VideoPlayer;
+import org.telegram.ui.LaunchActivity;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -225,6 +228,13 @@ public final class EmotionStickerSound {
                     null, null, null, null, null, 0, null, true, date, false, false, null, null, 0, 0, 0, 0, null);
         }
         runningAutoplayTest = new AutoplayState();
+        // Scheduling opens the chat's scheduled messages on top; close it so the chat sees the stickers arrive.
+        AndroidUtilities.runOnUIThread(() -> {
+            BaseFragment top = LaunchActivity.getLastFragment();
+            if (top instanceof ChatActivity && ((ChatActivity) top).getChatMode() == ChatActivity.MODE_SCHEDULED) {
+                top.finishFragment();
+            }
+        }, 2000);
         sampleAutoplay(name, account, selfId, System.currentTimeMillis(), runningAutoplayTest);
     }
 

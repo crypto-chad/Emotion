@@ -13864,6 +13864,11 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
         if (paused || inPreviewMode || chatListView == null || fragmentView == null) {
             return;
         }
+        if (getParentLayout() != null && getParentLayout().getLastFragment() != this) {
+            // A screen on top is still closing, and stops any video playing when it's gone.
+            scheduleEmotionStickerAutoplay();
+            return;
+        }
         int newestUnheard = 0;
         for (int a = 0, size = messages.size(); a < size; a++) {
             MessageObject message = messages.get(a);
