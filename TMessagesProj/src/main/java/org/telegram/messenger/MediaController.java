@@ -2367,6 +2367,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     public void cleanupPlayer(boolean notify, boolean stopService, boolean byVoiceEnd, boolean transferPlayerToPhotoViewer) {
+        if (BuildVars.DEBUG_VERSION && playingMessageObject != null && playingMessageObject.isVideoStickerDisplay()) {
+            android.util.Log.d("EmotionStickerSound", "stopping sticker " + playingMessageObject.getId(), new Throwable());
+        }
         if (stopService && restoreMusicPlaylistState()) {
             return;
         }
@@ -3540,6 +3543,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     public boolean playMessage(final MessageObject messageObject, boolean silent) {
         if (messageObject == null) {
             return false;
+        }
+        if (BuildVars.DEBUG_VERSION && messageObject.isVideoStickerDisplay()) {
+            android.util.Log.d("EmotionStickerSound", "playing sticker " + messageObject.getId(), new Throwable());
         }
         isSilent = silent;
         checkVolumeBarUI();
