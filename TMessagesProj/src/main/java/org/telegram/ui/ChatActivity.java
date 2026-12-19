@@ -13896,6 +13896,20 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
             }
         }
         MessageObject toPlay = unsent != null ? unsent : received;
+        if (BuildVars.DEBUG_VERSION) {
+            StringBuilder seen = new StringBuilder("newest unheard " + newestUnheard + ", stickers on screen:");
+            for (int a = 0, count = chatListView.getChildCount(); a < count; a++) {
+                View view = chatListView.getChildAt(a);
+                if (view instanceof ChatMessageCell && ((ChatMessageCell) view).getMessageObject() != null && ((ChatMessageCell) view).getMessageObject().isVideoStickerDisplay()) {
+                    ChatMessageCell cell = (ChatMessageCell) view;
+                    seen.append(' ').append(org.telegram.emotion.EmotionStickerSound.describeInDebug(cell.getMessageObject()))
+                            .append(" ready ").append(cell.isEmotionStickerReady())
+                            .append(" y ").append((int) (cell.getY() + cell.getPhotoImage().getCenterY())).append(" in ").append((int) clipTop).append("..").append((int) clipBottom);
+                }
+            }
+            seen.append(", playing ").append(toPlay != null ? toPlay.getId() : 0);
+            org.telegram.emotion.EmotionStickerSound.lastCheckInDebug = seen.toString();
+        }
         if (toPlay != null) {
             org.telegram.emotion.EmotionStickerSound.autoplay(toPlay);
         }

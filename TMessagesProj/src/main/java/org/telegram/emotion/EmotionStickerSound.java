@@ -231,7 +231,18 @@ public final class EmotionStickerSound {
     private static class AutoplayState {
         final ArrayList<Integer> starts = new ArrayList<>();
         final ArrayList<Integer> arrived = new ArrayList<>();
+        final ArrayList<MessageObject> arrivedMessages = new ArrayList<>();
         int playingId;
+    }
+
+    /** Debug builds: what the chat saw the last time it looked for a sticker to play, for the autoplay test. */
+    public static String lastCheckInDebug = "never checked";
+
+    /** Debug builds: how this message counts for playing by itself. */
+    public static String describeInDebug(MessageObject message) {
+        return message.getId() + " (out " + message.isOut() + ", from_scheduled " + message.messageOwner.from_scheduled
+                + ", self test " + EmotionStickers.isSelfTest(message) + ", received " + isReceived(message)
+                + ", heard up to " + getHeardUpTo(message) + ")";
     }
 
     private static AutoplayState runningAutoplayTest;
@@ -240,6 +251,7 @@ public final class EmotionStickerSound {
     static void onMessageReceived(MessageObject message) {
         if (runningAutoplayTest != null && isReceived(message) && !runningAutoplayTest.arrived.contains(message.getId())) {
             runningAutoplayTest.arrived.add(message.getId());
+            runningAutoplayTest.arrivedMessages.add(message);
         }
     }
 
@@ -262,7 +274,12 @@ public final class EmotionStickerSound {
             newest = Math.max(newest, arrivedId);
         }
         boolean pass = state.arrived.size() == 2 && state.starts.size() == 1 && state.starts.get(0) == newest;
-        EmotionTestLog.result(name, pass ? "PASS" : "FAIL", "stickers arrived " + state.arrived + ", sound started for " + state.starts);
+        StringBuilder details = new StringBuilder();
+        for (MessageObject message : state.arrivedMessages) {
+            details.append("; ").append(describeInDebug(message));
+        }
+        EmotionTestLog.result(name, pass ? "PASS" : "FAIL", "stickers arrived " + state.arrived + ", sound started for " + state.starts
+                + details + "; last check: " + lastCheckInDebug);
     }
 
     private static class TestState {
