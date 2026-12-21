@@ -795,7 +795,7 @@ public class Theme {
             boolean invalidatePath;
             if (pathDrawCacheParams != null) {
                 path = pathDrawCacheParams.path;
-                invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop);
+                invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop, isTopNear, isBottomNear);
             } else {
                 path = this.path;
                 invalidatePath = true;
@@ -848,7 +848,7 @@ public class Theme {
             boolean invalidatePath;
             if (pathDrawCacheParams != null) {
                 path = pathDrawCacheParams.path;
-                invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop);
+                invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop, isTopNear, isBottomNear);
             } else {
                 path = this.path;
                 invalidatePath = true;
@@ -1054,9 +1054,14 @@ public class Theme {
             Rect lastRect = new Rect();
             boolean lastDrawFullTop;
             boolean lastDrawFullBottom;
+            boolean lastTopNear;
+            boolean lastBottomNear;
 
-            public boolean invalidatePath(Rect bounds, boolean drawFullBottom, boolean drawFullTop) {
-                boolean invalidate = lastRect.isEmpty() || lastRect.top != bounds.top || lastRect.bottom != bounds.bottom || lastRect.right != bounds.right || lastRect.left != bounds.left || lastDrawFullTop != drawFullTop || lastDrawFullBottom != drawFullBottom || !drawFullTop || !drawFullBottom;
+            public boolean invalidatePath(Rect bounds, boolean drawFullBottom, boolean drawFullTop, boolean topNear, boolean bottomNear) {
+                boolean invalidate = lastRect.isEmpty() || lastRect.top != bounds.top || lastRect.bottom != bounds.bottom || lastRect.right != bounds.right || lastRect.left != bounds.left || lastDrawFullTop != drawFullTop || lastDrawFullBottom != drawFullBottom || !drawFullTop || !drawFullBottom
+                        || lastTopNear != topNear || lastBottomNear != bottomNear;
+                lastTopNear = topNear;
+                lastBottomNear = bottomNear;
                 lastDrawFullTop = drawFullTop;
                 lastDrawFullBottom = drawFullBottom;
                 lastRect.set(bounds);

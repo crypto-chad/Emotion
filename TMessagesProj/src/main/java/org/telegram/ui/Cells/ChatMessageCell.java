@@ -3543,8 +3543,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 || hasGamePreview || hasInvoicePreview
             );
         }
-        if (!allow) {
-            return false;
+        if (!allow || currentMessageObject.isVideoStickerDisplay()) {
+            return false; // a sound sticker has no menu dots; its menu opens with a long press
         }
 
         int x = (int) getEventX(event);
@@ -22830,7 +22830,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         } else if (currentMessageObject.type == MessageObject.TYPE_VIDEO || currentMessageObject.type == MessageObject.TYPE_PHOTO || currentMessageObject.type == MessageObject.TYPE_EXTENDED_MEDIA_PREVIEW || documentAttachType == DOCUMENT_ATTACH_TYPE_VIDEO || documentAttachType == DOCUMENT_ATTACH_TYPE_GIF) {
             if (photoImage.getVisible() && !currentMessageObject.isRepostPreview) {
                 if (!currentMessageObject.needDrawBluredPreview() && !currentMessageObject.isSponsored() && !currentMessageObject.isRepostPreview && !currentMessageObject.preview && !isSmallImage) {
-                    if (documentAttachType == DOCUMENT_ATTACH_TYPE_VIDEO) {
+                    if (documentAttachType == DOCUMENT_ATTACH_TYPE_VIDEO && !currentMessageObject.isVideoStickerDisplay()) {
                         int oldAlpha = ((BitmapDrawable) Theme.chat_msgMediaMenuDrawable).getPaint().getAlpha();
                         if (drawMediaCheckBox) {
                             Theme.chat_msgMediaMenuDrawable.setAlpha((int) (oldAlpha * controlsAlpha * (1.0f - checkBoxAnimationProgress)));

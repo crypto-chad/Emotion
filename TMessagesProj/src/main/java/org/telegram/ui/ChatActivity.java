@@ -12047,6 +12047,37 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
         }
     }
 
+    private Path emotionStickerClip;
+
+    private boolean isPlayingEmotionSticker() {
+        MessageObject playing = MediaController.getInstance().getPlayingMessageObject();
+        return playing != null && playing.isVideoStickerDisplay();
+    }
+
+    /**
+     * A sticker's playing video covers its picture in the bubble, whose corners can differ: the one
+     * next to another message is smaller. A view's outline has one radius for all four.
+     */
+    private void clipPlayingEmotionSticker(Canvas canvas) {
+        Object tag = videoPlayerContainer.getTag(R.id.parent_tag);
+        if (!(tag instanceof ImageReceiver) || !isPlayingEmotionSticker()) {
+            return;
+        }
+        int[] rad = ((ImageReceiver) tag).getRoundRadius();
+        float[] radii = new float[8];
+        for (int a = 0; a < 4; a++) {
+            radii[a * 2] = radii[a * 2 + 1] = rad[a];
+        }
+        if (emotionStickerClip == null) {
+            emotionStickerClip = new Path();
+        }
+        float x = videoPlayerContainer.getX();
+        float y = videoPlayerContainer.getY();
+        emotionStickerClip.rewind();
+        emotionStickerClip.addRoundRect(x, y, x + videoPlayerContainer.getWidth(), y + videoPlayerContainer.getHeight(), radii, Path.Direction.CW);
+        canvas.clipPath(emotionStickerClip);
+    }
+
     private TextureView createTextureView(boolean add) {
         if (parentLayout == null) {
             return null;
@@ -12072,6 +12103,9 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
                             int maxRad = 0;
                             for (int a = 0; a < 4; a++) {
                                 maxRad = Math.max(maxRad, rad[a]);
+                            }
+                            if (isPlayingEmotionSticker()) {
+                                maxRad = 0; // clipPlayingEmotionSticker clips each corner by its own radius
                             }
                             outline.setRoundRect(0, 0, view.getMeasuredWidth(), view.getMeasuredHeight(), maxRad);
                         } else {
@@ -15880,6 +15914,7 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
                         videoTextureView.setScaleY(scale);
                     } else {
                         videoPlayerContainer.setTag(R.id.parent_tag, imageReceiver);
+                        videoPlayerContainer.invalidateOutline();
                         if (layoutParams.width != imageReceiver.getImageWidth() || layoutParams.height != imageReceiver.getImageHeight()) {
                             aspectRatioFrameLayout.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FILL);
                             layoutParams.width = (int) imageReceiver.getImageWidth();
@@ -17774,7 +17809,10 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
                         transitionOffset = (chatListView.getMeasuredHeight() - pullingDownOffset) * pullingDownAnimateProgress;
                     }
                     canvas.translate(0, -pullingDownOffset - transitionOffset + pullingBottomOffset);
+                    canvas.save();
+                    clipPlayingEmotionSticker(canvas);
                     super.drawChild(canvas, videoPlayerContainer, drawingTime);
+                    canvas.restore();
                     if (drawLaterRoundProgressCell != null) {
                         canvas.save();
                         canvas.translate(drawLaterRoundProgressCell.getX(), drawLaterRoundProgressCell.getTop() + chatListView.getY());
