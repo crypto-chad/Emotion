@@ -257,6 +257,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     private boolean finished;
     private String videoPath;
+    private Uri emotionStickerUri;
     private String voicePath;
     private String sendingText;
     private ArrayList<SendMessagesHelper.SendingMediaInfo> photoPathsArray;
@@ -388,7 +389,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             Intent intent = getIntent();
             boolean isProxy = false;
             if (intent != null && intent.getAction() != null) {
-                if (Intent.ACTION_SEND.equals(intent.getAction()) || Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
+                if (org.telegram.emotion.EmotionShare.isMakeSticker(intent)) {
+                    // Open the login screen; the video has to be shared again afterwards.
+                    Toast.makeText(this, "Log in first, then share the video again", Toast.LENGTH_LONG).show();
+                } else if (Intent.ACTION_SEND.equals(intent.getAction()) || Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
                     super.onCreate(savedInstanceState);
                     finish();
                     return;
@@ -1906,6 +1910,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
         photoPathsArray = null;
         videoPath = null;
+        emotionStickerUri = null;
         voicePath = null;
         sendingText = null;
         documentsPathsArray = null;
@@ -1921,7 +1926,12 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
         if ((flags & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
             if (intent != null && intent.getAction() != null && !restore) {
-                if (Intent.ACTION_SEND.equals(intent.getAction())) {
+                if (org.telegram.emotion.EmotionShare.isMakeSticker(intent)) {
+                    emotionStickerUri = org.telegram.emotion.EmotionShare.getVideo(intent);
+                    if (emotionStickerUri == null) {
+                        Toast.makeText(this, "Unsupported content", Toast.LENGTH_SHORT).show();
+                    }
+                } else if (Intent.ACTION_SEND.equals(intent.getAction())) {
                     if (SharedConfig.directShare && intent != null && intent.getExtras() != null) {
                         dialogId = intent.getExtras().getLong("dialogId", 0);
                         String hash = null;
@@ -3326,6 +3336,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     }
                 });
                 pushOpened = false;
+            } else if (emotionStickerUri != null) {
+                getActionBarLayout().presentFragment(new org.telegram.emotion.EmotionTrimActivity(emotionStickerUri), false, true, true, false);
+                emotionStickerUri = null;
+                pushOpened = true;
             } else if (videoPath != null || voicePath != null || photoPathsArray != null || sendingText != null || documentsPathsArray != null || contactsToSend != null || documentsUrisArray != null) {
                 if (!AndroidUtilities.isTablet()) {
                     NotificationCenter.getInstance(intentAccount[0]).postNotificationName(NotificationCenter.closeChats);
