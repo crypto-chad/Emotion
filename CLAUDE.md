@@ -9,6 +9,15 @@ Our code lives in `TMessagesProj/src/main/java/org/telegram/emotion/`, plus smal
 - Every push to `master` builds a debug APK in GitHub Actions (`.github/workflows/build-debug-apk.yml`, ~4 min) and publishes it as release `build-<run number>`. Obtainium on the user's phone picks it up. The installed versionCode is `run number * 10 + 9`.
 - Other branches aren't built automatically: `gh workflow run build-debug-apk.yml --ref <branch>`. That release becomes "latest" too, so the phone's Obtainium will offer it.
 
+## Working in a cloud session
+
+If you're running in a cloud environment (Linux, not the user's Windows laptop), the phone is out of reach:
+
+- Skip "Testing on the phone" below: no adb, no `Tools/phone_test.ps1`. Don't ask for the phone's IP address.
+- The laptop limits under "Building" don't apply, but the Android SDK may be missing. If the Java compile check can't run, say so and rely on the GitHub Actions build.
+- Work on a branch and don't push to `master` unless the user asks. To get an APK, push the branch and start its build as described above. If you can't start it from the session, ask the user to run "Build debug APK" on that branch from the repo's Actions tab.
+- A green build only shows that it compiles. End by listing what still needs checking on the phone, with the `EMOTION_TEST` tests to run, so a session on the laptop can do it. Never report phone behavior as tested.
+
 ## Testing on the phone (do this yourself, don't ask the user to test)
 
 The user's phone (Android 16, arm64) is paired with this laptop for wireless adb. After pushing a change:
