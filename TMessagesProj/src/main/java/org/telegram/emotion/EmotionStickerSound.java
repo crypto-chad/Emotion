@@ -1,6 +1,7 @@
 package org.telegram.emotion;
 
 import android.content.SharedPreferences;
+import android.view.ViewGroup;
 
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
@@ -13,6 +14,7 @@ import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.VideoPlayer;
 import org.telegram.ui.LaunchActivity;
@@ -236,6 +238,46 @@ public final class EmotionStickerSound {
             }
         }, 2000);
         sampleAutoplay(name, account, selfId, System.currentTimeMillis(), runningAutoplayTest);
+    }
+
+    /**
+     * Debug test "volume": with a chat open that shows a sound sticker, does what the volume buttons
+     * do and checks the sticker stays silent, then starts its sound halfway and checks it doesn't repeat.
+     */
+    static void runVolumeTest(String name) {
+        BaseFragment top = LaunchActivity.getLastFragment();
+        MessageObject sticker = null;
+        if (top instanceof ChatActivity && ((ChatActivity) top).getChatListView() != null) {
+            ViewGroup list = ((ChatActivity) top).getChatListView();
+            for (int i = 0; i < list.getChildCount() && sticker == null; i++) {
+                if (list.getChildAt(i) instanceof ChatMessageCell && ((ChatMessageCell) list.getChildAt(i)).isEmotionStickerReady()) {
+                    sticker = ((ChatMessageCell) list.getChildAt(i)).getMessageObject();
+                }
+            }
+        }
+        if (sticker == null) {
+            EmotionTestLog.result(name, "FAIL", "open a chat with a sound sticker on screen first");
+            return;
+        }
+        MediaController controller = MediaController.getInstance();
+        controller.cleanupPlayer(true, true);
+        ((ChatActivity) top).maybePlayVisibleVideo();
+        MessageObject playing = controller.getPlayingMessageObject();
+        boolean startedByVolume = playing != null && playing.isVideoStickerDisplay();
+        controller.cleanupPlayer(true, true);
+
+        final MessageObject message = sticker;
+        message.audioProgress = 0.5f;
+        controller.playMessage(message);
+        boolean started = controller.isPlayingMessage(message);
+        long wait = (long) (message.getDuration() * 1000) + 1500;
+        AndroidUtilities.runOnUIThread(() -> {
+            boolean repeats = controller.isPlayingMessage(message);
+            controller.cleanupPlayer(true, true);
+            EmotionTestLog.result(name, !startedByVolume && started && !repeats ? "PASS" : "FAIL",
+                    "volume button " + (startedByVolume ? "started a sticker" : "left stickers silent") + "; sound started halfway "
+                            + (!started ? "didn't play" : repeats ? "was still playing" : "had ended") + " after " + wait + " ms");
+        }, wait);
     }
 
     private static class AutoplayState {

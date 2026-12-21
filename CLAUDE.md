@@ -26,6 +26,8 @@ Tests (debug builds only, started by `EmotionTestReceiver`):
 - `savedpacks`: fetches the account's saved packs from the backend, then reports per pack how many stickers are kept on the phone and prepared (PASS once all are)
 - `resend`: sends a sticker to Saved Messages with a deliberately broken Telegram copy, as if it had expired (PASS if it goes out as a renewed copy, not an upload of the original video)
 - `sound`: with that account's Saved Messages open on the phone, sends a sticker there and checks its sound keeps playing while it's sent (`soundold` does the same with the fix switched off)
+- `autoplay`: with Saved Messages open, has two stickers arrive there together and checks only the newer one plays its sound, once (takes 55 s: pass `-TestTimeout 75`)
+- `volume`: with a sound sticker on screen, checks the volume buttons don't start its sound, and that its sound never repeats
 - Each received sticker also logs a `test=sticker` line: when it was shown, and from backend or Telegram.
 
 The tests also post their report to the account's Saved Messages. To check a new feature, add a test there: log the result with `EmotionTestLog.result(...)` and add a case to `EmotionTestReceiver`.

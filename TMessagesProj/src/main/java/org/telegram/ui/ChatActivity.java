@@ -13322,7 +13322,7 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
             }
             ChatMessageCell messageCell = (ChatMessageCell) child;
             MessageObject messageObject = messageCell.getMessageObject();
-            if (messageObject == null || !messageObject.isVideo()) {
+            if (messageObject == null || !messageObject.isVideo() || messageObject.isVideoStickerDisplay()) {
                 continue;
             }
             ImageReceiver imageReceiver = messageCell.getPhotoImage();
@@ -30509,7 +30509,7 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
             return false;
         }
         MessageObject playingMessage = MediaController.getInstance().getPlayingMessageObject();
-        if (playingMessage != null && !playingMessage.isVideo()) {
+        if (playingMessage != null && (!playingMessage.isVideo() || playingMessage.isVideoStickerDisplay())) {
             return false;
         }
         MessageObject visibleMessage = null;
@@ -30540,6 +30540,9 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
                 }
                 if ((!messageObject.isVideo() && !isRoundVideo) || messageObject.videoEditedInfo != null) {
                     continue;
+                }
+                if (messageObject.isVideoStickerDisplay()) {
+                    continue; // only a tap turns a sound sticker's sound on; the volume buttons just change the volume
                 }
                 ImageReceiver imageReceiver = messageCell.getPhotoImage();
                 AnimatedFileDrawable animation = imageReceiver.getAnimation();
