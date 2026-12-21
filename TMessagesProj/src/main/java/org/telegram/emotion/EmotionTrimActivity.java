@@ -220,7 +220,9 @@ public class EmotionTrimActivity extends BaseFragment {
             userPaused = !userPaused;
             updatePlaying();
         });
-        content.addView(videoFrame, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER, 0, 0, 0, 176));
+        FrameLayout videoArea = new FrameLayout(context);
+        videoArea.addView(videoFrame, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
+        content.addView(videoArea, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP, 0, 0, 0, 176));
 
         LinearLayout controls = new LinearLayout(context);
         controls.setOrientation(LinearLayout.VERTICAL);
@@ -307,7 +309,8 @@ public class EmotionTrimActivity extends BaseFragment {
     }
 
     private static String time(long ms) {
-        return String.format(Locale.US, "%d:%04.1f", ms / 60000, (ms / 100) % 600 / 10f);
+        long tenths = Math.round(ms / 100.0);
+        return String.format(Locale.US, "%d:%04.1f", tenths / 600, tenths % 600 / 10f);
     }
 
     private void updatePlaying() {
