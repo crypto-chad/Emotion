@@ -196,15 +196,215 @@ public final class EmotionSavedPacks {
         }, () -> {
             PackList list = gson.fromJson(send("GET", "/api/me/packs", userId), PackList.class);
             ArrayList<Pack> saved = new ArrayList<>();
+            ArrayList<Pack> own = new ArrayList<>();
             if (list != null && list.packs != null) {
                 for (Pack pack : list.packs) {
-                    if (pack != null && pack.isSaved && !pack.isOwn && pack.id != null) {
+                    if (pack == null || pack.id == null) {
+                        continue;
+                    }
+                    if (pack.isOwn) {
+                        own.add(pack);
+                    } else if (pack.isSaved) {
                         saved.add(pack);
                     }
                 }
             }
+            AndroidUtilities.runOnUIThread(() -> storeOwn(account, own));
             return saved;
         });
+    }
+
+    /** A pack by someone else, with its stickers, for the pack sheet. */
+    public static void loadPack(int account, String packId, EmotionPacksApi.Callback<Pack> callback) {
+        long userId = UserConfig.getInstance(account).getClientUserId();
+        run(callback, () -> parsePack(send("GET", "/api/packs/" + packId, userId)));
+    }
+
+    // --- Browsing ---
+
+    /** A pack in the browse list: its first few stickers only. */
+    public static class BrowsePack {
+        public String id;
+        public String title;
+        public String creatorName;
+        public int stickerCount;
+        public int saveCount;
+        public boolean isSaved;
+        public Sticker[] previews;
+    }
+
+    public static class BrowsePage {
+        public BrowsePack[] packs;
+        /** Where the next page starts, or null on the last page. */
+        public Integer nextOffset;
+    }
+
+    /** A page of approved packs by other people, most saved first; {@code query} (may be empty) filters by title. */
+    public static void browse(int account, String query, int offset, EmotionPacksApi.Callback<BrowsePage> callback) {
+        long userId = UserConfig.getInstance(account).getClientUserId();
+        String q = query == null ? "" : query.trim();
+        run(callback, () -> {
+            String path = "/api/packs/browse?offset=" + offset + (q.isEmpty() ? "" : "&q=" + java.net.URLEncoder.encode(q, "UTF-8"));
+            BrowsePage page = gson.fromJson(send("GET", path, userId), BrowsePage.class);
+            if (page == null) {
+                page = new BrowsePage();
+            }
+            if (page.packs == null) {
+                page.packs = new BrowsePack[0];
+            }
+            return page;
+        });
+    }
+
+    // --- The user's own packs ---
+
+    /**
+     * Remembers the user's own packs and their titles, from the backend list or the pack picker.
+     * A pack's stickers, when given, also say which pack each sticker belongs to.
+     */
+    public static void storeOwn(int account, java.util.List<Pack> own) {
+        PackList list = new PackList();
+        list.packs = own.toArray(new Pack[0]);
+        SharedPreferences.Editor editor = prefs(account).edit().putString("own", gson.toJson(list));
+        com.google.gson.JsonObject map = ownStickerMap(account);
+        for (Pack pack : own) {
+            if (pack.stickers != null) {
+                for (Sticker sticker : pack.stickers) {
+                    if (sticker.hash != null) {
+                        map.addProperty(sticker.hash, pack.id);
+                    }
+                }
+            }
+        }
+        editor.putString("own_stickers", map.toString()).apply();
+        notifyChanged();
+    }
+
+    /** Remembers the titles of the user's own packs, as the pack picker lists them, keeping known stickers. */
+    public static void storeOwnTitles(int account, java.util.List<EmotionPacksApi.Pack> packs) {
+        ArrayList<Pack> known = getOwn(account);
+        ArrayList<Pack> own = new ArrayList<>();
+        for (EmotionPacksApi.Pack summary : packs) {
+            if (summary == null || summary.id == null) {
+                continue;
+            }
+            Pack pack = null;
+            for (Pack old : known) {
+                if (old.id.equals(summary.id)) {
+                    pack = old;
+                }
+            }
+            if (pack == null) {
+                pack = new Pack();
+                pack.id = summary.id;
+                pack.isOwn = true;
+            }
+            pack.title = summary.title;
+            pack.status = summary.status;
+            own.add(pack);
+        }
+        storeOwn(account, own);
+    }
+
+    /** Remembers a pack the user just created, first among their own. */
+    public static void addOwnPack(int account, EmotionPacksApi.Pack created) {
+        if (created == null || created.id == null) {
+            return;
+        }
+        ArrayList<Pack> own = getOwn(account);
+        for (int i = own.size() - 1; i >= 0; i--) {
+            if (own.get(i).id.equals(created.id)) {
+                own.remove(i);
+            }
+        }
+        Pack pack = new Pack();
+        pack.id = created.id;
+        pack.title = created.title;
+        pack.status = created.status;
+        pack.isOwn = true;
+        own.add(0, pack);
+        storeOwn(account, own);
+    }
+
+    /** Remembers which of the user's packs an uploaded sticker went into, so the panel files it there at once. */
+    public static void rememberOwnSticker(int account, String hash, String packId) {
+        if (account < 0 || hash == null || packId == null) {
+            return;
+        }
+        com.google.gson.JsonObject map = ownStickerMap(account);
+        map.addProperty(hash, packId);
+        prefs(account).edit().putString("own_stickers", map.toString()).apply();
+    }
+
+    private static ArrayList<Pack> getOwn(int account) {
+        ArrayList<Pack> result = new ArrayList<>();
+        String json = prefs(account).getString("own", null);
+        if (json != null) {
+            try {
+                PackList list = gson.fromJson(json, PackList.class);
+                if (list != null && list.packs != null) {
+                    for (Pack pack : list.packs) {
+                        if (pack != null && pack.id != null) {
+                            result.add(pack);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                FileLog.e("EmotionSavedPacks: couldn't read the own packs", e);
+            }
+        }
+        return result;
+    }
+
+    private static com.google.gson.JsonObject ownStickerMap(int account) {
+        try {
+            com.google.gson.JsonObject map = gson.fromJson(prefs(account).getString("own_stickers", "{}"), com.google.gson.JsonObject.class);
+            if (map != null) {
+                return map;
+            }
+        } catch (Exception e) {
+            FileLog.e("EmotionSavedPacks: couldn't read the own sticker map", e);
+        }
+        return new com.google.gson.JsonObject();
+    }
+
+    /**
+     * Files the user's own panel stickers under their packs, in the backend's pack order (newest
+     * activity first) and the panel's sticker order. Stickers whose pack isn't known stay in
+     * {@code localPaths}, which this method trims down to them. Packs with no sticker here are left out.
+     */
+    public static ArrayList<PackPaths> takeOwnPackPaths(int account, ArrayList<String> localPaths) {
+        ArrayList<PackPaths> result = new ArrayList<>();
+        ArrayList<Pack> own = getOwn(account);
+        if (own.isEmpty() || localPaths.isEmpty()) {
+            return result;
+        }
+        com.google.gson.JsonObject map = ownStickerMap(account);
+        java.util.HashMap<String, PackPaths> byId = new java.util.HashMap<>();
+        for (Pack pack : own) {
+            if (!TextUtils.isEmpty(pack.title)) {
+                PackPaths entry = new PackPaths(pack);
+                byId.put(pack.id, entry);
+                result.add(entry);
+            }
+        }
+        for (int i = 0; i < localPaths.size(); i++) {
+            String path = localPaths.get(i);
+            String hash = EmotionStickers.getUploadedHash(path);
+            com.google.gson.JsonElement packId = hash != null ? map.get(hash) : null;
+            PackPaths entry = packId != null && packId.isJsonPrimitive() ? byId.get(packId.getAsString()) : null;
+            if (entry != null) {
+                entry.paths.add(path);
+                localPaths.remove(i);
+                i--;
+            }
+        }
+        for (int i = result.size() - 1; i >= 0; i--) {
+            if (result.get(i).paths.isEmpty()) {
+                result.remove(i);
+            }
+        }
+        return result;
     }
 
     // --- Local state ---
@@ -434,6 +634,50 @@ public final class EmotionSavedPacks {
                 return;
             }
             reportWhenPrepared(account, 0);
+        });
+    }
+
+    /**
+     * Debug test "browse": fetches the first page of the browse list, then reports how the
+     * account's own panel stickers are split into its packs after a fresh saved-list refresh.
+     * PASS once the browse list answered.
+     */
+    public static void runBrowseTest(int account) {
+        browse(account, "", 0, new EmotionPacksApi.Callback<BrowsePage>() {
+            @Override
+            public void onSuccess(BrowsePage page) {
+                StringBuilder text = new StringBuilder();
+                text.append(page.packs.length).append(" packs on the first page, more: ").append(page.nextOffset != null);
+                for (BrowsePack pack : page.packs) {
+                    text.append('\n').append(pack.title).append(": ").append(pack.stickerCount).append(" stickers, ")
+                            .append(pack.saveCount).append(" saves, ").append(pack.previews != null ? pack.previews.length : 0).append(" previews")
+                            .append(pack.isSaved ? ", saved" : "");
+                }
+                refresh(account, error -> {
+                    ArrayList<String> paths = new ArrayList<>();
+                    String value = org.telegram.messenger.MessagesController.getEmojiSettings(account).getString("local_video_stickers_paths", "");
+                    for (String path : value.split("\\n")) {
+                        if (!TextUtils.isEmpty(path)) {
+                            paths.add(path);
+                        }
+                    }
+                    int total = paths.size();
+                    ArrayList<PackPaths> own = takeOwnPackPaths(account, paths);
+                    text.append("\nown panel stickers: ").append(total).append(", not in a known pack: ").append(paths.size());
+                    for (PackPaths entry : own) {
+                        text.append('\n').append("own pack ").append(entry.pack.title).append(": ").append(entry.paths.size());
+                    }
+                    if (error != null) {
+                        text.append("\n(saved list refresh failed: ").append(error.getMessage()).append(')');
+                    }
+                    EmotionTestLog.result("browse", "PASS", text.toString());
+                });
+            }
+
+            @Override
+            public void onError(Exception error) {
+                EmotionTestLog.result("browse", "FAIL", "browse request failed: " + error.getMessage());
+            }
         });
     }
 

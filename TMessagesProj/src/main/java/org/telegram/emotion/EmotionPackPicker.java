@@ -53,6 +53,8 @@ public class EmotionPackPicker {
             @Override
             public void onSuccess(List<EmotionPacksApi.Pack> packs) {
                 dismissQuietly(progress);
+                // The sticker panel names its sections after these packs.
+                EmotionSavedPacks.storeOwnTitles(fragment.getCurrentAccount(), packs);
                 if (fragment.getParentActivity() == null) {
                     return;
                 }
@@ -170,6 +172,7 @@ public class EmotionPackPicker {
                     dismissQuietly(progress);
                     AndroidUtilities.hideKeyboard(editText);
                     dismissQuietly(alertDialog);
+                    EmotionSavedPacks.addOwnPack(fragment.getCurrentAccount(), pack);
                     listener.onPackChosen(pack.id);
                 }
 

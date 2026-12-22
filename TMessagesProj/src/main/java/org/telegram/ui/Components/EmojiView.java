@@ -361,6 +361,8 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
 
     private int videoStickersTabOffset;
     private int videoUploadTabNum = -2;
+    private int videoBrowseTabNum = -2;
+    private Drawable videoStickerBrowseIcon;
     private int videoRecentTabNum = -2;
     private int videoFavTabNum = -2;
     private int videoTrendingTabNum = -2;
@@ -1574,6 +1576,7 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
                 Theme.createEmojiIconSelectorDrawable(context, R.drawable.stickers_gifs_trending, getThemedColor(Theme.key_chat_emojiPanelIcon), getThemedColor(Theme.key_chat_emojiPanelIconSelected)),
         };
         videoStickerUploadIcon = Theme.createEmojiIconSelectorDrawable(context, R.drawable.msg_input_attach2, getThemedColor(Theme.key_chat_emojiPanelIcon), getThemedColor(Theme.key_chat_emojiPanelIconSelected));
+        videoStickerBrowseIcon = Theme.createEmojiIconSelectorDrawable(context, R.drawable.emoji_tabs_new3, getThemedColor(Theme.key_chat_emojiPanelIcon), getThemedColor(Theme.key_chat_emojiPanelIconSelected));
 
         emojiTitles = new String[]{
                 LocaleController.getString(R.string.Emoji1),
@@ -2825,6 +2828,11 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
                     if (delegate != null) {
                         delegate.onVideoStickersUploadRequested();
                     }
+                    return;
+                }
+                if (page == videoBrowseTabNum) {
+                    BaseFragment browseFragment = fragment != null ? fragment : org.telegram.ui.LaunchActivity.getSafeLastFragment();
+                    org.telegram.emotion.EmotionPackBrowser.show(browseFragment);
                     return;
                 }
                 if (page == videoTrendingTabNum) {
@@ -6140,6 +6148,7 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
         ArrayList<Object> videoStickerItems = getVideoStickerItems();
         videoRecentTabNum = -2;
         videoUploadTabNum = -2;
+        videoBrowseTabNum = -2;
         videoFavTabNum = -2;
         videoTrendingTabNum = -2;
         videoPremiumTabNum = -2;
@@ -6152,6 +6161,11 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
         StickerTabView uploadVideoStickerTabView = videoStickersTab.addStickerIconTab(4, videoStickerUploadIcon);
         uploadVideoStickerTabView.textView.setText(LocaleController.getString(R.string.AccDescrAttachButton));
         uploadVideoStickerTabView.setContentDescription(LocaleController.getString(R.string.AccDescrAttachButton));
+        videoBrowseTabNum = videoStickersTabOffset;
+        videoStickersTabOffset++;
+        StickerTabView browseTabView = videoStickersTab.addStickerIconTab(5, videoStickerBrowseIcon);
+        browseTabView.textView.setText("Browse packs");
+        browseTabView.setContentDescription("Browse packs");
         if (!videoStickerItems.isEmpty()) {
             videoRecentTabNum = videoStickersTabOffset;
             videoStickersTabOffset++;
@@ -6772,7 +6786,11 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
         loadLocalVideoStickerPaths();
         // Stickers on the panel that aren't prepared for sending yet get prepared in the background.
         org.telegram.emotion.EmotionStickerRefs.ensurePrepared(currentAccount, org.telegram.emotion.EmotionStickers.getUploadedHashes(localVideoStickerPaths));
-        return new ArrayList<>(localVideoStickerPaths);
+        // Stickers filed under one of the user's packs get that pack's section (getSavedVideoStickerPacks);
+        // only the rest are listed here.
+        ArrayList<String> ungrouped = new ArrayList<>(localVideoStickerPaths);
+        org.telegram.emotion.EmotionSavedPacks.takeOwnPackPaths(currentAccount, ungrouped);
+        return new ArrayList<>(ungrouped);
     }
 
     /** Section and tab key of a saved pack in the video sticker panel. */
@@ -6781,12 +6799,15 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
     }
 
     /**
-     * Packs saved from other people, each shown as its own section and tab after the user's own
-     * stickers. Their stickers are kept on the phone and sent the same way as the user's own.
+     * The user's own packs, then packs saved from other people, each shown as its own section and
+     * tab after the user's stickers that aren't in a known pack. Saved packs' stickers are kept on
+     * the phone and sent the same way as the user's own.
      */
     private ArrayList<org.telegram.emotion.EmotionSavedPacks.PackPaths> getSavedVideoStickerPacks() {
         org.telegram.emotion.EmotionSavedPacks.refreshIfStale(currentAccount);
-        return org.telegram.emotion.EmotionSavedPacks.getPackPaths(currentAccount);
+        ArrayList<org.telegram.emotion.EmotionSavedPacks.PackPaths> packs = org.telegram.emotion.EmotionSavedPacks.takeOwnPackPaths(currentAccount, new ArrayList<>(localVideoStickerPaths));
+        packs.addAll(org.telegram.emotion.EmotionSavedPacks.getPackPaths(currentAccount));
+        return packs;
     }
 
     /** A pack's tab icon: the first frame of its first sticker, read once off the UI thread. */

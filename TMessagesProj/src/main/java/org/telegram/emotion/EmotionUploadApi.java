@@ -88,6 +88,8 @@ public class EmotionUploadApi {
                     int account = EmotionAuth.accountFor(telegramUserId);
                     if (account >= 0) {
                         EmotionStickerRefs.ensurePrepared(account, hash);
+                        // So the panel shows it under its pack straight away.
+                        EmotionSavedPacks.rememberOwnSticker(account, hash, packId);
                     }
                     callback.onSuccess(response.objectKey);
                 });

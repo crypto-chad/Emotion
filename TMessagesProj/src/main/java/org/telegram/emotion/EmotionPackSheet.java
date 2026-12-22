@@ -39,6 +39,34 @@ public final class EmotionPackSheet {
     private EmotionPackSheet() {
     }
 
+    /** Opens a pack from the browse list. {@code onChanged} (may be null) runs after the pack is saved or removed. */
+    public static void showById(BaseFragment fragment, String packId, Runnable onChanged) {
+        if (fragment == null || fragment.getParentActivity() == null || packId == null) {
+            return;
+        }
+        int account = fragment.getCurrentAccount();
+        AlertDialog progress = new AlertDialog(fragment.getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
+        progress.setCanCancel(false);
+        progress.showDelayed(300);
+        EmotionSavedPacks.loadPack(account, packId, new EmotionPacksApi.Callback<EmotionSavedPacks.Pack>() {
+            @Override
+            public void onSuccess(EmotionSavedPacks.Pack pack) {
+                dismissQuietly(progress);
+                if (fragment.getParentActivity() != null) {
+                    showPack(fragment, account, pack, onChanged);
+                }
+            }
+
+            @Override
+            public void onError(Exception error) {
+                dismissQuietly(progress);
+                if (fragment.getParentActivity() != null) {
+                    BulletinFactory.of(fragment).createErrorBulletin("Couldn't load the pack: " + error.getMessage()).show();
+                }
+            }
+        });
+    }
+
     public static void show(BaseFragment fragment, String hash) {
         if (fragment == null || fragment.getParentActivity() == null || hash == null) {
             return;
@@ -53,7 +81,7 @@ public final class EmotionPackSheet {
             public void onSuccess(EmotionSavedPacks.Pack pack) {
                 dismissQuietly(progress);
                 if (fragment.getParentActivity() != null) {
-                    showPack(fragment, account, pack);
+                    showPack(fragment, account, pack, null);
                 }
             }
 
@@ -71,7 +99,7 @@ public final class EmotionPackSheet {
         });
     }
 
-    private static void showPack(BaseFragment fragment, int account, EmotionSavedPacks.Pack pack) {
+    private static void showPack(BaseFragment fragment, int account, EmotionSavedPacks.Pack pack, Runnable onChanged) {
         Context context = fragment.getParentActivity();
 
         LinearLayout layout = new LinearLayout(context);
@@ -116,6 +144,9 @@ public final class EmotionPackSheet {
                 @Override
                 public void onSuccess(Void result) {
                     BulletinFactory.of(fragment).createSimpleBulletin(R.raw.done, "Removed " + pack.title).show();
+                    if (onChanged != null) {
+                        onChanged.run();
+                    }
                 }
 
                 @Override
@@ -128,6 +159,9 @@ public final class EmotionPackSheet {
                 @Override
                 public void onSuccess(EmotionSavedPacks.Pack result) {
                     BulletinFactory.of(fragment).createSimpleBulletin(R.raw.done, "Saved " + result.title + ". Its stickers are in your sound sticker panel.").show();
+                    if (onChanged != null) {
+                        onChanged.run();
+                    }
                 }
 
                 @Override
@@ -136,7 +170,13 @@ public final class EmotionPackSheet {
                 }
             }));
         }
-        fragment.showDialog(builder.create());
+        if (onChanged != null) {
+            // Opened from the browse list: stack on top of it, so closing the pack goes back there.
+            // (showDialog would close the list first.)
+            builder.show();
+        } else {
+            fragment.showDialog(builder.create());
+        }
     }
 
     private static String describe(EmotionSavedPacks.Pack pack) {
@@ -162,7 +202,7 @@ public final class EmotionPackSheet {
         return Math.max(1, (pack.stickerCount() + COLUMNS - 1) / COLUMNS);
     }
 
-    private static void loadPreview(BackupImageView image, String hash) {
+    static void loadPreview(BackupImageView image, String hash) {
         if (hash == null) {
             return;
         }
