@@ -12677,22 +12677,19 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
                         final ArrayList<Object> selectedPhotosOrder = chatAttachAlert.getPhotoLayout().getSelectedPhotosOrder();
                         if (addToVideoStickerLibraryMode) {
                             addToVideoStickerLibraryMode = false;
-                            int added = 0;
-                            final ArrayList<String> videoStickerPaths = new ArrayList<>();
+                            // The picker allows one item here (see openAttachMenuForVideoStickerUpload).
                             for (int i = 0; i < selectedPhotosOrder.size(); i++) {
                                 MediaController.PhotoEntry photoEntry = (MediaController.PhotoEntry) selectedPhotos.get(selectedPhotosOrder.get(i));
                                 if (photoEntry != null && photoEntry.isVideo && !TextUtils.isEmpty(photoEntry.path)) {
-                                    chatActivityEnterView.addLocalVideoSticker(photoEntry.path);
-                                    videoStickerPaths.add(photoEntry.path);
-                                    added++;
+                                    // A piece already picked in the video editor is selected to begin with.
+                                    VideoEditedInfo edited = photoEntry.editedInfo;
+                                    presentFragment(new org.telegram.emotion.EmotionTrimActivity(photoEntry.path,
+                                            edited != null && edited.startTime > 0 ? edited.startTime / 1000 : -1,
+                                            edited != null && edited.endTime > 0 ? edited.endTime / 1000 : -1));
+                                    return;
                                 }
                             }
-                            BulletinFactory.of(ChatActivity.this)
-                                    .createSimpleBulletin(R.raw.contact_check, "Video sticker added: " + added)
-                                    .show();
-                            if (!videoStickerPaths.isEmpty()) {
-                                chooseStickerPackAndUpload(videoStickerPaths);
-                            }
+                            BulletinFactory.of(ChatActivity.this).createErrorBulletin("Choose a video to make a sticker").show();
                             return;
                         }
                         if (!selectedPhotos.isEmpty()) {
@@ -13703,41 +13700,6 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
         chatAttachAlert.init();
         chatAttachAlert.parentThemeDelegate = themeDelegate;
         showDialog(chatAttachAlert);
-    }
-
-    /** Asks whether to add to an existing pack or create a new one, then uploads each video into the chosen pack. */
-    private void chooseStickerPackAndUpload(ArrayList<String> paths) {
-        org.telegram.emotion.EmotionPackPicker.show(this, packId -> {
-            for (String path : paths) {
-                uploadVideoStickerToBackend(path, packId);
-            }
-        });
-    }
-
-    private void uploadVideoStickerToBackend(String path, String packId) {
-        final java.io.File file = new java.io.File(path);
-        final String contentType = org.telegram.emotion.EmotionUploadApi.contentTypeFor(file);
-        if (contentType == null) {
-            BulletinFactory.of(this).createErrorBulletin("Upload skipped: unsupported video format").show();
-            return;
-        }
-        org.telegram.emotion.EmotionUploadApi.uploadSticker(getUserConfig().getClientUserId(), file, contentType, packId, new org.telegram.emotion.EmotionUploadApi.UploadCallback() {
-            @Override
-            public void onSuccess(String objectKey) {
-                if (getParentActivity() == null) {
-                    return;
-                }
-                BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.contact_check, "Sticker uploaded").show();
-            }
-
-            @Override
-            public void onError(Exception error) {
-                if (getParentActivity() == null) {
-                    return;
-                }
-                BulletinFactory.of(ChatActivity.this).createErrorBulletin("Upload failed: " + error.getMessage()).show();
-            }
-        });
     }
 
     private void showFloatingDateView(boolean scroll) {

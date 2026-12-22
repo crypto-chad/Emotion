@@ -298,6 +298,11 @@ public final class EmotionSavedPacks {
         listeners.add(new WeakReference<>(listener));
     }
 
+    /** Has open sticker panels show their stickers again, also after the user's own ones changed. */
+    static void notifyPanels() {
+        notifyChanged();
+    }
+
     private static void notifyChanged() {
         for (int i = listeners.size() - 1; i >= 0; i--) {
             Runnable listener = listeners.get(i).get();

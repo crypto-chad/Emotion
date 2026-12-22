@@ -6768,6 +6768,8 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
     private ArrayList<Object> getVideoStickerItems() {
         // Only the user's own stickers. Recent-GIF videos used to be listed too, which showed every
         // sent sticker a second time as a blurry Telegram copy at the bottom of the tab.
+        // Read again each time, because stickers can be added while this panel isn't the one in use.
+        loadLocalVideoStickerPaths();
         // Stickers on the panel that aren't prepared for sending yet get prepared in the background.
         org.telegram.emotion.EmotionStickerRefs.ensurePrepared(currentAccount, org.telegram.emotion.EmotionStickers.getUploadedHashes(localVideoStickerPaths));
         return new ArrayList<>(localVideoStickerPaths);
@@ -6852,23 +6854,8 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
         MessagesController.getEmojiSettings(currentAccount).edit().putString(LOCAL_VIDEO_STICKERS_KEY, sb.toString()).apply();
     }
 
-    public void addLocalVideoSticker(String path) {
-        if (TextUtils.isEmpty(path)) {
-            return;
-        }
-        localVideoStickerPaths.remove(path);
-        localVideoStickerPaths.add(0, path);
-        while (localVideoStickerPaths.size() > 100) {
-            localVideoStickerPaths.remove(localVideoStickerPaths.size() - 1);
-        }
-        saveLocalVideoStickerPaths();
-        if (videoStickersGridAdapter != null) {
-            videoStickersGridAdapter.notifyDataSetChanged();
-        }
-        updateVideoStickerTabs();
-    }
-
     public void removeLocalVideoSticker(String path) {
+        loadLocalVideoStickerPaths();
         if (TextUtils.isEmpty(path) || !localVideoStickerPaths.remove(path)) {
             return;
         }

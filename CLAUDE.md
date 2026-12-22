@@ -37,6 +37,7 @@ Tests (debug builds only, started by `EmotionTestReceiver`):
 - `sound`: with that account's Saved Messages open on the phone, sends a sticker there and checks its sound keeps playing while it's sent (`soundold` does the same with the fix switched off)
 - `autoplay`: with Saved Messages open, has two stickers arrive there together and checks only the newer one plays its sound, once (takes 55 s: pass `-TestTimeout 75`)
 - `volume`: with a sound sticker on screen, checks the volume buttons don't start its sound, and that its sound never repeats
+- `cut`: cuts 1.2 s out of a sticker kept on the phone, as the trim screen does, and checks the length of the result's picture and sound (uploads nothing)
 - Each received sticker also logs a `test=sticker` line: when it was shown, and from backend or Telegram.
 
 The tests also post their report to the account's Saved Messages. To check a new feature, add a test there: log the result with `EmotionTestLog.result(...)` and add a case to `EmotionTestReceiver`.
