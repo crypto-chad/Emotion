@@ -183,7 +183,7 @@ public final class EmotionStickerSound {
         String path = findTestStickerPath(account);
         String hash = EmotionStickers.getUploadedHash(path);
         if (hash == null) {
-            EmotionTestLog.result(name, "FAIL", "no sticker with a file on this phone");
+            EmotionTestLog.result(name, "FAIL", "no sticker with sound kept on this phone");
             return;
         }
         oldBehaviour = old;
@@ -193,18 +193,40 @@ public final class EmotionStickerSound {
         sample(name, hash, System.currentTimeMillis(), new TestState());
     }
 
+    /** A sticker kept on the phone that has sound: one without is shown as a GIF, not a sticker. */
     private static String findTestStickerPath(int account) {
-        ArrayList<EmotionSavedPacks.PackPaths> saved = EmotionSavedPacks.getPackPaths(account);
-        if (!saved.isEmpty()) {
-            return saved.get(0).paths.get(0);
+        for (EmotionSavedPacks.PackPaths pack : EmotionSavedPacks.getPackPaths(account)) {
+            for (String path : pack.paths) {
+                if (hasSound(path)) {
+                    return path;
+                }
+            }
         }
         for (String hash : EmotionStickers.getAllUploadedHashes()) {
             String path = EmotionStickers.findUploadedPath(hash);
-            if (path != null) {
+            if (path != null && hasSound(path)) {
                 return path;
             }
         }
         return null;
+    }
+
+    private static boolean hasSound(String path) {
+        android.media.MediaExtractor extractor = new android.media.MediaExtractor();
+        try {
+            extractor.setDataSource(path);
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                String mime = extractor.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME);
+                if (mime != null && mime.startsWith("audio/")) {
+                    return true;
+                }
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        } finally {
+            extractor.release();
+        }
+        return false;
     }
 
     /**
@@ -220,7 +242,7 @@ public final class EmotionStickerSound {
         }
         String path = findTestStickerPath(account);
         if (EmotionStickers.getUploadedHash(path) == null) {
-            EmotionTestLog.result(name, "FAIL", "no sticker with a file on this phone");
+            EmotionTestLog.result(name, "FAIL", "no sticker with sound kept on this phone");
             return;
         }
         MediaController.getInstance().cleanupPlayer(true, true);
