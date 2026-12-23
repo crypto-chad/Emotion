@@ -2616,7 +2616,7 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
                 @Override
                 public int getSpanSize(int position) {
                     if (videoStickersGridView.getAdapter() == videoStickersGridAdapter) {
-                        if (position == 0 && !videoStickersGridAdapter.videoStickerAdapter) {
+                        if (position == 0) {
                             return videoStickersGridAdapter.stickersPerRow;
                         }
                         if (position != videoStickersGridAdapter.totalItems) {
@@ -7338,7 +7338,7 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
         @Override
         public boolean isEnabled(RecyclerView.ViewHolder holder) {
             // Sticker cells and our custom local video tiles should be clickable.
-            return holder.itemView instanceof StickerEmojiCell || holder.getItemViewType() == 8;
+            return holder.itemView instanceof StickerEmojiCell || holder.getItemViewType() == 8 || holder.getItemViewType() == 9;
         }
 
         @Override
@@ -7378,7 +7378,7 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
 
         @Override
         public int getItemViewType(int position) {
-            if (position == 0 && !videoStickerAdapter) {
+            if (position == 0) {
                 return 4;
             }
             Object object = cache.get(position);
@@ -7709,7 +7709,8 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
                 case 9: {
                     TextView link = (TextView) holder.itemView;
                     String query = videoSearchQuery;
-                    link.setText(totalItems <= 1 ? "None of your packs match \"" + query + "\". Search all packs" : "Search all packs for \"" + query + "\"");
+                    // Only the spacer and this row: nothing of the user's matched.
+                    link.setText(totalItems <= 2 ? "None of your packs match \"" + query + "\". Search all packs" : "Search all packs for \"" + query + "\"");
                     link.setOnClickListener(v -> {
                         BaseFragment browseFragment = fragment != null ? fragment : org.telegram.ui.LaunchActivity.getSafeLastFragment();
                         org.telegram.emotion.EmotionPackBrowser.show(browseFragment, query);
@@ -7791,6 +7792,8 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
             cache.clear();
             totalItems = 0;
             if (videoStickerAdapter) {
+                // Room for the search bar, which covers the top of the list (getItemViewType 4).
+                cache.put(totalItems++, "search");
                 ArrayList<Object> videoStickerItems = getVideoStickerItems();
                 if (!videoStickerItems.isEmpty() && matchesVideoSearch("My stickers")) {
                     packStartPosition.put("recent", totalItems);
