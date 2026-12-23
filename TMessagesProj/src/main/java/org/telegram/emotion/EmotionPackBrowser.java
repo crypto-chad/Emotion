@@ -51,10 +51,17 @@ public final class EmotionPackBrowser {
     private boolean loading;
 
     public static void show(BaseFragment fragment) {
+        show(fragment, null);
+    }
+
+    /** Opens the list searching for {@code query} (may be null), as typed in the panel's search bar. */
+    public static void show(BaseFragment fragment, String query) {
         if (fragment == null || fragment.getParentActivity() == null) {
             return;
         }
-        new EmotionPackBrowser(fragment).open();
+        EmotionPackBrowser browser = new EmotionPackBrowser(fragment);
+        browser.query = query == null ? "" : query.trim();
+        browser.open();
     }
 
     private EmotionPackBrowser(BaseFragment fragment) {
@@ -84,6 +91,10 @@ public final class EmotionPackBrowser {
         search.setCursorColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
         search.setCursorSize(dp(20));
         search.setCursorWidth(1.5f);
+        if (!query.isEmpty()) {
+            search.setText(query);
+            search.setSelection(query.length());
+        }
         search.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {

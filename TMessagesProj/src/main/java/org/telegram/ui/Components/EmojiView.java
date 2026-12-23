@@ -856,7 +856,7 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
             searchEditText.setLines(1);
             searchEditText.setSingleLine(true);
             searchEditText.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-            searchEditText.setHint(LocaleController.getString(R.string.Search));
+            searchEditText.setHint(type == 3 ? "Search sound sticker packs" : LocaleController.getString(R.string.Search));
             searchEditText.setCursorColor(getThemedColor(Theme.key_featuredStickers_addedIcon));
             searchEditText.setCursorSize(dp(20));
             searchEditText.setCursorWidth(1.5f);
@@ -925,7 +925,8 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
             });
             box.addView(clear, LayoutHelper.createFrame(36, 36, Gravity.RIGHT | Gravity.TOP));
 
-            if (type != 1 || allowAnimatedEmoji && UserConfig.getInstance(UserConfig.selectedAccount).isPremium()) {
+            // Sound stickers have no emoji to pick a category by, so their tab searches pack titles only.
+            if (type != 3 && (type != 1 || allowAnimatedEmoji && UserConfig.getInstance(UserConfig.selectedAccount).isPremium())) {
                 categoriesListView = new StickerCategoriesListView(context, null, type == 0 || type == 3 ? StickerCategoriesListView.CategoriesType.STICKERS : StickerCategoriesListView.CategoriesType.DEFAULT, resourcesProvider) {
                     @Override
                     public void selectCategory(int categoryIndex) {
@@ -1008,7 +1009,8 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
             } else if (type == 2) {
                 gifSearchAdapter.search(text, delay);
             } else if (type == 3) {
-                videoStickersSearchGridAdapter.search(text, delay);
+                // Filters the sound sticker panel itself: Telegram's sticker search would find regular stickers.
+                videoStickersGridAdapter.setVideoSearch(text);
             }
         }
 
@@ -6793,6 +6795,9 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
         return new ArrayList<>(ungrouped);
     }
 
+    /** The "Search all packs" row at the end of a sound sticker search. */
+    private static final Object VIDEO_BROWSE_LINK = new Object();
+
     /** Section and tab key of a saved pack in the video sticker panel. */
     private static String savedPackKey(String packId) {
         return "emotion:" + packId;
@@ -7318,6 +7323,8 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
         private SparseArray<Object> cacheParents = new SparseArray<>();
         private SparseIntArray positionToRow = new SparseIntArray();
         private int totalItems;
+        /** Sound sticker panel only: text typed in its search bar, or "" to show every pack. */
+        private String videoSearchQuery = "";
 
         public StickersGridAdapter(Context context) {
             this(context, false);
@@ -7343,6 +7350,24 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
             return cache.get(i);
         }
 
+        /** Shows only the sound sticker packs whose title contains {@code text}, plus a link to browse all packs for it. */
+        @SuppressLint("NotifyDataSetChanged")
+        public void setVideoSearch(String text) {
+            String query = text == null ? "" : text.trim();
+            if (query.equals(videoSearchQuery)) {
+                return;
+            }
+            videoSearchQuery = query;
+            notifyDataSetChanged();
+            if (videoStickersLayoutManager != null) {
+                videoStickersLayoutManager.scrollToPositionWithOffset(0, 0);
+            }
+        }
+
+        private boolean matchesVideoSearch(String title) {
+            return videoSearchQuery.isEmpty() || title != null && title.toLowerCase(java.util.Locale.ROOT).contains(videoSearchQuery.toLowerCase(java.util.Locale.ROOT));
+        }
+
         public int getPositionForPack(Object pack) {
             Integer pos = packStartPosition.get(pack);
             if (pos == null) {
@@ -7363,6 +7388,8 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
                         return 7;
                     }
                     return 0;
+                } else if (object == VIDEO_BROWSE_LINK) {
+                    return 9;
                 } else if (object instanceof String) {
                     if (videoStickerAdapter) {
                         return 8;
@@ -7568,6 +7595,17 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
                     videoCell.setLayoutParams(new RecyclerView.LayoutParams(LayoutHelper.MATCH_PARENT, AndroidUtilities.dp(82)));
                     view = videoCell;
                     break;
+                case 9: {
+                    TextView link = new TextView(context);
+                    link.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+                    link.setTextColor(getThemedColor(Theme.key_chat_emojiPanelStickerSetName));
+                    link.setGravity(Gravity.CENTER);
+                    link.setPadding(dp(16), dp(14), dp(16), dp(14));
+                    link.setBackground(Theme.getSelectorDrawable(false));
+                    link.setLayoutParams(new RecyclerView.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+                    view = link;
+                    break;
+                }
             }
             return new RecyclerListView.Holder(view);
         }
@@ -7668,6 +7706,16 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
                     cell.setText(MediaDataController.getInstance(currentAccount).loadFeaturedPremium ? LocaleController.getString(R.string.FeaturedStickersPremium) : LocaleController.getString(R.string.FeaturedStickers), R.drawable.msg_close, LocaleController.getString(R.string.AccDescrCloseTrendingStickers));
                     break;
                 }
+                case 9: {
+                    TextView link = (TextView) holder.itemView;
+                    String query = videoSearchQuery;
+                    link.setText(totalItems <= 1 ? "None of your packs match \"" + query + "\". Search all packs" : "Search all packs for \"" + query + "\"");
+                    link.setOnClickListener(v -> {
+                        BaseFragment browseFragment = fragment != null ? fragment : org.telegram.ui.LaunchActivity.getSafeLastFragment();
+                        org.telegram.emotion.EmotionPackBrowser.show(browseFragment, query);
+                    });
+                    break;
+                }
                 case 8: {
                     Object object = cache.get(position);
                     BackupImageView imageView = (BackupImageView) ((FrameLayout) holder.itemView).getChildAt(0);
@@ -7744,7 +7792,7 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
             totalItems = 0;
             if (videoStickerAdapter) {
                 ArrayList<Object> videoStickerItems = getVideoStickerItems();
-                if (!videoStickerItems.isEmpty()) {
+                if (!videoStickerItems.isEmpty() && matchesVideoSearch("My stickers")) {
                     packStartPosition.put("recent", totalItems);
                     int startRow = 0;
                     cache.put(totalItems, videoStickerItems);
@@ -7764,6 +7812,9 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
                 videoSavedPacks = getSavedVideoStickerPacks();
                 for (int p = 0; p < videoSavedPacks.size(); p++) {
                     org.telegram.emotion.EmotionSavedPacks.PackPaths savedPack = videoSavedPacks.get(p);
+                    if (!matchesVideoSearch(savedPack.pack.title)) {
+                        continue;
+                    }
                     String key = savedPackKey(savedPack.pack.id);
                     // Rows are numbered 0, 1, 2... across sections, so the next free row is the count so far.
                     int startRow = rowStartPack.size();
@@ -7781,6 +7832,11 @@ public class EmojiView extends FrameLayout implements NotificationCenter.Notific
                         rowStartPack.put(startRow + b, key);
                     }
                     totalItems += count * stickersPerRow + 1;
+                }
+                if (!videoSearchQuery.isEmpty()) {
+                    // Full width, and in no row, so the tabs and the bottom spacer ignore it.
+                    cache.put(totalItems, VIDEO_BROWSE_LINK);
+                    totalItems++;
                 }
                 return;
             }
