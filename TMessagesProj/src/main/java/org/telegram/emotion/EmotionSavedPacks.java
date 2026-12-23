@@ -336,6 +336,40 @@ public final class EmotionSavedPacks {
         prefs(account).edit().putString("own_stickers", map.toString()).apply();
     }
 
+    /** Panel files already hashed by matchUnknownFile in this run of the app. */
+    private static final HashSet<String> checkedFiles = new HashSet<>();
+
+    /**
+     * Stickers uploaded before the app recorded which file has which hash have no hash on the
+     * phone, so they can't be filed under their pack. Hashes such a file once, off the UI thread,
+     * and records it if the hash is one of the user's own pack stickers.
+     */
+    private static void matchUnknownFile(int account, String path, com.google.gson.JsonObject ownStickers) {
+        // Checked again once more of the user's stickers are known, such as after a refresh.
+        if (path == null || ownStickers.size() == 0 || !checkedFiles.add(path + "|" + ownStickers.size())) {
+            return;
+        }
+        HashSet<String> known = new HashSet<>(ownStickers.keySet());
+        fileExecutor.execute(() -> {
+            try {
+                File file = new File(path);
+                if (!file.isFile()) {
+                    return;
+                }
+                String hash = EmotionStickers.sha256Hex(file);
+                if (known.contains(hash)) {
+                    EmotionStickers.rememberUploaded(path, hash);
+                    AndroidUtilities.runOnUIThread(() -> {
+                        EmotionStickerRefs.ensurePrepared(account, hash);
+                        notifyChanged();
+                    });
+                }
+            } catch (Exception e) {
+                FileLog.e("EmotionSavedPacks: couldn't hash " + path, e);
+            }
+        });
+    }
+
     private static ArrayList<Pack> getOwn(int account) {
         ArrayList<Pack> result = new ArrayList<>();
         String json = prefs(account).getString("own", null);
@@ -391,6 +425,9 @@ public final class EmotionSavedPacks {
         for (int i = 0; i < localPaths.size(); i++) {
             String path = localPaths.get(i);
             String hash = EmotionStickers.getUploadedHash(path);
+            if (hash == null) {
+                matchUnknownFile(account, path, map);
+            }
             com.google.gson.JsonElement packId = hash != null ? map.get(hash) : null;
             PackPaths entry = packId != null && packId.isJsonPrimitive() ? byId.get(packId.getAsString()) : null;
             if (entry != null) {
