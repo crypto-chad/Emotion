@@ -19,6 +19,7 @@ import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Cells.CheckBoxCell;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.EditTextBoldCursor;
 import org.telegram.ui.Components.LayoutHelper;
@@ -94,7 +95,7 @@ public class EmotionPackPicker {
         CharSequence[] items = new CharSequence[packs.size()];
         for (int i = 0; i < items.length; i++) {
             EmotionPacksApi.Pack pack = packs.get(i);
-            items[i] = pack.title + " (" + pack.stickerCount + ")";
+            items[i] = pack.title + " (" + pack.stickerCount + (pack.isPublic ? ", public)" : ", private)");
         }
         AlertDialog.Builder builder = new AlertDialog.Builder(fragment.getParentActivity());
         builder.setTitle("Choose a pack");
@@ -136,6 +137,20 @@ public class EmotionPackPicker {
         layout.addView(message, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         layout.addView(editText, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 36, Gravity.TOP | Gravity.LEFT, 24, 6, 24, 0));
 
+        // Packs are private unless the creator opts in: only public packs are listed in Browse packs.
+        final CheckBoxCell publicCheck = new CheckBoxCell(context, 1, fragment.getResourceProvider());
+        publicCheck.setBackground(Theme.getSelectorDrawable(false));
+        publicCheck.setText("Public pack", "", false, false);
+        publicCheck.setPadding(LocaleController.isRTL ? dp(16) : dp(8), 0, LocaleController.isRTL ? dp(8) : dp(16), 0);
+        publicCheck.setOnClickListener(v -> publicCheck.setChecked(!publicCheck.isChecked(), true));
+        layout.addView(publicCheck, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 0));
+
+        final TextView publicHint = new TextView(context);
+        publicHint.setText("Anyone can find a public pack in Browse packs once it's approved. A private pack can only be opened from a sticker you send.");
+        publicHint.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+        publicHint.setTextColor(Theme.getColor(Theme.key_dialogTextGray3));
+        layout.addView(publicHint, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 24, 2, 24, 4));
+
         AlertDialog.Builder builder = new AlertDialog.Builder(context);
         builder.setTitle("New sticker pack");
         builder.setView(layout);
@@ -166,7 +181,7 @@ public class EmotionPackPicker {
             progress.setCanCancel(false);
             progress.showDelayed(300);
 
-            EmotionPacksApi.createPack(userId, title, new EmotionPacksApi.Callback<EmotionPacksApi.Pack>() {
+            EmotionPacksApi.createPack(userId, title, publicCheck.isChecked(), new EmotionPacksApi.Callback<EmotionPacksApi.Pack>() {
                 @Override
                 public void onSuccess(EmotionPacksApi.Pack pack) {
                     dismissQuietly(progress);

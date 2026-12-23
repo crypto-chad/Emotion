@@ -33,6 +33,8 @@ public class EmotionPacksApi {
         public String id;
         public String title;
         public String status;
+        /** Listed in Browse packs once approved. Private packs can only be opened from a sticker. */
+        public boolean isPublic;
         public int stickerCount;
     }
 
@@ -43,6 +45,7 @@ public class EmotionPacksApi {
     private static class CreatePackBody {
         long telegramUserId;
         String title;
+        boolean isPublic;
     }
 
     public static void listPacks(long telegramUserId, Callback<List<Pack>> callback) {
@@ -59,12 +62,14 @@ public class EmotionPacksApi {
         });
     }
 
-    public static void createPack(long telegramUserId, String title, Callback<Pack> callback) {
+    /** Creates a pack; {@code isPublic} lists it in Browse packs once approved, otherwise it stays private. */
+    public static void createPack(long telegramUserId, String title, boolean isPublic, Callback<Pack> callback) {
         Utilities.globalQueue.postRunnable(() -> {
             try {
                 CreatePackBody body = new CreatePackBody();
                 body.telegramUserId = telegramUserId;
                 body.title = title;
+                body.isPublic = isPublic;
                 String responseBody = send("POST", "/api/packs", gson.toJson(body), telegramUserId);
                 Pack pack = gson.fromJson(responseBody, Pack.class);
                 if (pack == null || pack.id == null) {

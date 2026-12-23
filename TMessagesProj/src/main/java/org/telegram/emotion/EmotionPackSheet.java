@@ -188,7 +188,7 @@ public final class EmotionPackSheet {
             text.append(String.format(Locale.US, ", %.1f MB", bytes / (1024f * 1024f)));
         }
         if (pack.isOwn) {
-            text.append("\nThis is your pack.");
+            text.append(pack.isPublic ? "\nThis is your public pack." : "\nThis is your private pack: it isn't listed in Browse packs.");
         } else if (pack.creatorName != null) {
             text.append("\nBy ").append(pack.creatorName);
         }

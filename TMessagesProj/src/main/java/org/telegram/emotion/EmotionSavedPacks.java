@@ -56,6 +56,7 @@ public final class EmotionSavedPacks {
         public String id;
         public String title;
         public String status;
+        public boolean isPublic;
         public String creatorName;
         public boolean isOwn;
         public boolean isSaved;
@@ -301,6 +302,7 @@ public final class EmotionSavedPacks {
             }
             pack.title = summary.title;
             pack.status = summary.status;
+            pack.isPublic = summary.isPublic;
             own.add(pack);
         }
         storeOwn(account, own);
@@ -321,6 +323,7 @@ public final class EmotionSavedPacks {
         pack.id = created.id;
         pack.title = created.title;
         pack.status = created.status;
+        pack.isPublic = created.isPublic;
         pack.isOwn = true;
         own.add(0, pack);
         storeOwn(account, own);
