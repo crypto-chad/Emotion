@@ -17,7 +17,7 @@ import org.telegram.messenger.UserConfig;
  * adb shell am broadcast -n org.telegram.messenger.beta/org.telegram.emotion.EmotionTestReceiver
  *     -a org.telegram.emotion.TEST --es test auth [--ei account 0]
  *
- * Tests: accounts, auth, prepared, ref, savedpacks, browse, resend, sound, soundold, autoplay, volume, cut. Results: adb logcat -s EmotionTest
+ * Tests: accounts, auth, prepared, ref, savedpacks, browse, newpack, resend, sound, soundold, autoplay, volume, cut. Results: adb logcat -s EmotionTest
  */
 public class EmotionTestReceiver extends BroadcastReceiver {
 
@@ -66,6 +66,9 @@ public class EmotionTestReceiver extends BroadcastReceiver {
             case "browse":
                 EmotionSavedPacks.runBrowseTest(account);
                 break;
+            case "newpack":
+                EmotionPackPicker.runDebugTest(test);
+                break;
             case "resend":
                 EmotionResendTest.run(account);
                 break;
@@ -83,7 +86,7 @@ public class EmotionTestReceiver extends BroadcastReceiver {
                 EmotionCutTest.run(test);
                 break;
             default:
-                EmotionTestLog.result(test, "FAIL", "unknown test; use accounts, auth, prepared, ref, savedpacks, browse, resend, sound, soundold, autoplay, volume or cut");
+                EmotionTestLog.result(test, "FAIL", "unknown test; use accounts, auth, prepared, ref, savedpacks, browse, newpack, resend, sound, soundold, autoplay, volume or cut");
         }
     }
 }

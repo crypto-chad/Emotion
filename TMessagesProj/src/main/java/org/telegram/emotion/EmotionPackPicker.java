@@ -104,6 +104,21 @@ public class EmotionPackPicker {
         fragment.showDialog(builder.create());
     }
 
+    /**
+     * Debug test "newpack": opens the new-pack dialog on the top screen, so its "Public pack"
+     * option can be checked on the phone. Cancelling creates nothing; creating a pack logs it.
+     */
+    static void runDebugTest(String test) {
+        BaseFragment fragment = org.telegram.ui.LaunchActivity.getSafeLastFragment();
+        if (fragment == null || fragment.getParentActivity() == null) {
+            EmotionTestLog.result(test, "FAIL", "no screen to show the dialog on");
+            return;
+        }
+        askNewPackTitle(fragment, fragment.getUserConfig().getClientUserId(),
+                packId -> EmotionTestLog.result(test, "DONE", "created pack " + packId));
+        EmotionTestLog.result(test, "DONE", "new-pack dialog shown");
+    }
+
     private static void askNewPackTitle(BaseFragment fragment, long userId, Listener listener) {
         final Context context = fragment.getParentActivity();
 

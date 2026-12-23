@@ -34,6 +34,7 @@ Tests (debug builds only, started by `EmotionTestReceiver`):
 - `ref`: sends the last sticker another account recorded, using that account's file reference
 - `savedpacks`: fetches the account's saved packs from the backend, then reports per pack how many stickers are kept on the phone and prepared (PASS once all are)
 - `browse`: fetches the first page of "Browse packs" from the backend, then reports how the account's own panel stickers split into its packs (PASS once the browse list answers)
+- `newpack`: opens the new-pack dialog (with its "Public pack" option) on the top screen, to look at with a screenshot. Press Back to cancel: that creates nothing
 - `resend`: sends a sticker to Saved Messages with a deliberately broken Telegram copy, as if it had expired (PASS if it goes out as a renewed copy, not an upload of the original video)
 - `sound`: with that account's Saved Messages open on the phone, sends a sticker there and checks its sound keeps playing while it's sent (`soundold` does the same with the fix switched off)
 - `autoplay`: with Saved Messages open, has two stickers arrive there together and checks only the newer one plays its sound, once (takes 55 s: pass `-TestTimeout 75`)
